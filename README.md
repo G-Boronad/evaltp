@@ -1,4 +1,4 @@
-# ÉvalTP — Évaluation de TP par compétences
+# ÉvalTP — Évaluation par compétences 
 
 **ÉvalTP** est une application web conçue pour les enseignants afin de préparer, conduire et exploiter des évaluations de TP, SAÉ ou oraux par compétences — sur ordinateur, tablette ou smartphone.
 
