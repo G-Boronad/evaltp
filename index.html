@@ -1,0 +1,1605 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ÉvalTP — Évaluation de TP par compétences</title>
+  <meta name="description" content="Évaluation de TP par compétences — gestion des évaluations individuelles et par sous-groupes, calcul de notes, bilan et exports Excel, CSV et PDF." />
+  <meta property="og:title" content="ÉvalTP — Évaluation de TP par compétences" />
+  <meta property="og:description" content="Évaluation de TP par compétences — gestion des évaluations individuelles et par sous-groupes, calcul de notes, bilan et exports Excel, CSV et PDF." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/favicon.svg" />
+  <!-- Police Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- ==================== EN-TÊTE PRINCIPAL ==================== -->
+  <header id="mainHeader" class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80 shadow-xs">
+    <div class="max-w-5xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+      <!-- Logo & Retour Accueil -->
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button
+          id="btnGoHome"
+          type="button"
+          title="Retour à la liste des évaluations"
+          class="flex items-center gap-2.5 text-left group focus:outline-none"
+        >
+          <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-teal-600 to-emerald-600 text-white flex items-center justify-center shadow-sm group-hover:shadow transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold text-slate-900 tracking-tight text-base sm:text-lg">ÉvalTP</span>
+              <span id="saveIndicator" class="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-full">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                <span id="saveIndicatorText">Sauvegardé</span>
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-500 truncate hidden sm:block">Évaluer par compétences</p>
+          </div>
+        </button>
+      </div>
+
+      <!-- Sélecteur rapide d'évaluation active (visible si >= 1 évaluation) -->
+      <div id="headerEvalSwitcherWrap" class="hidden flex-1 max-w-xs mx-2">
+        <label for="headerEvalSelect" class="sr-only">Évaluation active</label>
+        <select
+          id="headerEvalSelect"
+          class="w-full text-xs sm:text-sm font-semibold text-slate-800 bg-slate-100/90 hover:bg-slate-200/70 border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500 truncate cursor-pointer"
+        ></select>
+      </div>
+
+      <!-- Actions globales -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button
+          id="btnHeaderHome"
+          type="button"
+          class="hidden px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" />
+          </svg>
+          <span class="hidden md:inline">Mes évaluations</span>
+        </button>
+
+        <button
+          id="btnNewEvalTop"
+          type="button"
+          class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-xs transition flex items-center gap-1.5"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+          </svg>
+          <span class="hidden sm:inline">Nouvelle évaluation</span>
+        </button>
+
+        <!-- Compte enseignant / Déconnexion -->
+        <div id="headerUserWrap" class="hidden flex items-center gap-1.5 pl-1.5 border-l border-slate-200">
+          <span id="headerUserName" class="hidden lg:inline-block max-w-[140px] truncate text-xs font-semibold text-slate-700"></span>
+          <button
+            id="btnSwitchToPb"
+            type="button"
+            class="hidden px-2.5 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition"
+            title="Se connecter à un serveur PocketBase"
+          >
+            PocketBase
+          </button>
+          <button
+            id="btnLogout"
+            type="button"
+            title="Se déconnecter"
+            class="p-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== ZONE DE NOTIFICATION (TOAST) ==================== -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ==================== VUE 0 : CONNEXION / CHOIX DU MODE ==================== -->
+  <main id="authView" class="hidden flex-1 max-w-xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 flex flex-col justify-center">
+    <div class="space-y-6">
+      <!-- En-tête de bienvenue -->
+      <div class="text-center max-w-xl mx-auto space-y-2.5">
+        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-600 to-emerald-600 text-white flex items-center justify-center shadow-sm mx-auto">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight text-balance">
+          Espace Enseignant ÉvalTP
+        </h1>
+        <p class="text-sm text-slate-600 leading-relaxed">
+          Choisissez votre mode de travail (Connecté au serveur ou Local)
+        </p>
+      </div>
+
+      <!-- Deux modes empilés verticalement -->
+      <div class="flex flex-col gap-5">
+        <!-- CARTE 1 : MODE CONNECTÉ AU SERVEUR -->
+        <section class="bg-white rounded-3xl border border-teal-200/80 shadow-sm p-6 sm:p-7 flex flex-col justify-between gap-5">
+          <div class="space-y-5">
+            <!-- Titre du mode -->
+            <div class="flex items-start gap-3.5">
+              <div class="w-11 h-11 rounded-2xl bg-teal-50 text-teal-700 border border-teal-100 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15a4.5 4.5 0 004.5 4.5H18a3.75 3.75 0 001.332-7.257 3 3 0 00-3.758-3.848 5.25 5.25 0 00-10.233 2.33A4.502 4.502 0 002.25 15z" />
+                </svg>
+              </div>
+              <div class="min-w-0 space-y-1">
+                <h2 class="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                  Mode connecté au serveur
+                </h2>
+                <p class="text-xs font-medium text-teal-700">
+                  Synchronisation multi-appareils &middot; Partage sécurisé avec vos collègues
+                </p>
+              </div>
+            </div>
+
+            <!-- Bascule Connexion / Création de compte -->
+            <div class="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 border border-slate-200/80">
+              <button
+                id="btnAuthTabLogin"
+                type="button"
+                class="py-2 rounded-xl text-xs sm:text-sm font-bold bg-white text-teal-700 shadow-2xs transition"
+              >
+                Se connecter
+              </button>
+              <button
+                id="btnAuthTabRegister"
+                type="button"
+                class="py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition"
+              >
+                Créer un compte
+              </button>
+            </div>
+
+            <div id="authErrorBox" class="hidden rounded-2xl p-3.5 text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200"></div>
+
+            <!-- Formulaire Connexion -->
+            <form id="loginForm" class="space-y-4">
+              <div class="space-y-1.5">
+                <label for="loginEmail" class="block text-xs font-bold uppercase tracking-wider text-slate-500">Adresse email</label>
+                <input
+                  id="loginEmail"
+                  type="email"
+                  required
+                  autocomplete="email"
+                  placeholder="prenom.nom@univ.fr"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+              <div class="space-y-1.5">
+                <label for="loginPassword" class="block text-xs font-bold uppercase tracking-wider text-slate-500">Mot de passe</label>
+                <input
+                  id="loginPassword"
+                  type="password"
+                  required
+                  autocomplete="current-password"
+                  placeholder="••••••••"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+              <button
+                id="btnLoginSubmit"
+                type="submit"
+                class="w-full py-3 rounded-xl text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-xs transition"
+              >
+                Se connecter
+              </button>
+            </form>
+
+            <!-- Formulaire Création de compte -->
+            <form id="registerForm" class="hidden space-y-3.5">
+              <div class="space-y-1.5">
+                <label for="regName" class="block text-xs font-bold uppercase tracking-wider text-slate-500">Nom / Prénom</label>
+                <input
+                  id="regName"
+                  type="text"
+                  required
+                  autocomplete="name"
+                  placeholder="Ex : Camille Martin"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+              <div class="space-y-1.5">
+                <label for="regEmail" class="block text-xs font-bold uppercase tracking-wider text-slate-500">Adresse email</label>
+                <input
+                  id="regEmail"
+                  type="email"
+                  required
+                  autocomplete="email"
+                  placeholder="prenom.nom@univ.fr"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="space-y-1.5">
+                  <label for="regPassword" class="block text-xs font-bold uppercase tracking-wider text-slate-500">Mot de passe</label>
+                  <input
+                    id="regPassword"
+                    type="password"
+                    required
+                    minlength="8"
+                    autocomplete="new-password"
+                    placeholder="8 car. min."
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+                <div class="space-y-1.5">
+                  <label for="regPasswordConfirm" class="block text-xs font-bold uppercase tracking-wider text-slate-500">Confirmation</label>
+                  <input
+                    id="regPasswordConfirm"
+                    type="password"
+                    required
+                    minlength="8"
+                    autocomplete="new-password"
+                    placeholder="Confirmer"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+              </div>
+              <button
+                id="btnRegisterSubmit"
+                type="submit"
+                class="w-full py-3 rounded-xl text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-xs transition"
+              >
+                Créer mon compte enseignant
+              </button>
+            </form>
+          </div>
+
+          <!-- État et configuration du serveur -->
+          <div class="pt-4 border-t border-slate-100 space-y-2.5">
+            <button
+              id="btnTogglePbConfig"
+              type="button"
+              class="w-full flex items-center justify-between gap-2 text-xs font-semibold text-slate-600 hover:text-slate-900 transition"
+            >
+              <span class="flex items-center gap-2 min-w-0">
+                <span id="pbHealthDot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
+                <span id="pbHealthLabel" class="truncate">Serveur de la base de données</span>
+              </span>
+              <span class="text-teal-700 underline underline-offset-2 shrink-0">Configurer</span>
+            </button>
+
+            <div id="pbConfigPanel" class="hidden p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <label for="pbServerUrlInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                URL du serveur
+              </label>
+              <div class="flex gap-2">
+                <input
+                  id="pbServerUrlInput"
+                  type="url"
+                  placeholder="http://127.0.0.1:8090"
+                  class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+                <button
+                  id="btnSavePbUrl"
+                  type="button"
+                  class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-900 text-white transition shrink-0"
+                >
+                  Tester
+                </button>
+              </div>
+              <p class="text-[11px] text-slate-500 leading-relaxed">
+                Si l'application est hébergée dans <code class="px-1 py-0.5 rounded bg-slate-200/70">pb_public/</code>, laissez l'URL courante par défaut.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <!-- CARTE 2 : MODE LOCAL -->
+        <section class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-7 flex flex-col gap-5">
+          <!-- Titre du mode -->
+          <div class="flex items-start gap-3.5">
+            <div class="w-11 h-11 rounded-2xl bg-slate-100 text-slate-800 border border-slate-200/80 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25m18 0A2.25 2.25 0 0018.75 3H5.25A2.25 2.25 0 003 5.25m18 0V12a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 12V5.25" />
+              </svg>
+            </div>
+            <div class="min-w-0 space-y-1">
+              <h2 class="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                Mode local
+              </h2>
+              <p class="text-xs font-medium text-slate-500 leading-relaxed">
+                Sans compte &middot; Hors connexion &middot; Stockage <strong>uniquement</strong> sur cet appareil &middot; <strong class="text-slate-700">PAS</strong> de partage avec les collègues.
+              </p>
+            </div>
+          </div>
+
+          <button
+            id="btnUseLocalMode"
+            type="button"
+            class="w-full py-3 px-4 rounded-xl text-sm font-bold bg-slate-900 hover:bg-slate-800 text-white shadow-xs transition flex items-center justify-center gap-2"
+          >
+            <span>Démarrer en mode local</span>
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
+            </svg>
+          </button>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== VUE 0B : CHARGEMENT / ERREUR PARTAGE COLLÈGUE ==================== -->
+  <main id="sharedLoadingView" class="hidden flex-1 max-w-md w-full mx-auto px-4 py-16 flex flex-col items-center justify-center text-center space-y-4">
+    <div class="w-12 h-12 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center animate-pulse">
+      <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+      </svg>
+    </div>
+    <p class="text-sm font-semibold text-slate-600">Chargement de l'évaluation partagée...</p>
+  </main>
+
+  <main id="sharedErrorView" class="hidden flex-1 max-w-md w-full mx-auto px-4 py-16 flex flex-col items-center justify-center">
+    <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 text-center space-y-4 w-full shadow-xs">
+      <div class="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+        <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+        </svg>
+      </div>
+      <div class="space-y-1.5">
+        <h1 class="text-lg font-extrabold text-slate-900">Évaluation indisponible</h1>
+        <p id="sharedErrorMessage" class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+          Ce lien de partage est invalide ou l'enseignant responsable a clôturé l'accès à cette évaluation.
+        </p>
+      </div>
+      <button
+        id="btnRetrySharedEval"
+        type="button"
+        class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white transition"
+      >
+        Réessayer
+      </button>
+    </div>
+  </main>
+
+  <!-- ==================== VUE 1 : TABLEAU DE BORD (MES ÉVALUATIONS) ==================== -->
+  <main id="dashboardView" class="hidden flex-1 max-w-5xl w-full mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6">
+    <!-- En-tête de section -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Mes évaluations</h1>
+        <p id="dashboardSubtitle" class="text-sm text-slate-600 mt-1">
+          Gérer les évaluations de vos TP, SAÉs, oraux et partagez-les avec vos collègues.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          id="btnOpenInfo"
+          type="button"
+          class="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-2xs transition flex items-center gap-1.5"
+        >
+          <svg class="w-4 h-4 text-teal-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
+          </svg>
+          Informations
+        </button>
+
+        <button
+          id="btnLoadDemo"
+          type="button"
+          class="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 transition flex items-center gap-1.5"
+        >
+          <svg class="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+          </svg>
+          Charger 2 exemples
+        </button>
+      </div>
+    </div>
+
+    <!-- État vide (aucune évaluation créée) -->
+    <div id="emptyDashboardBox" class="hidden bg-white rounded-3xl border border-slate-200/90 shadow-xs p-8 sm:p-12 text-center space-y-5">
+      <div class="w-16 h-16 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mx-auto">
+        <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m3.75 9v6m3-3H9m1.5-12H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+        </svg>
+      </div>
+      <div class="max-w-md mx-auto space-y-2">
+        <h2 class="text-xl font-bold text-slate-900">Aucune évaluation enregistrée</h2>
+        <p class="text-sm text-slate-600">
+          Importez votre liste d'étudiants (`.xlsx` ou `.csv`) pour évaluer individuellement ou par sous-groupes en direct sur tablette ou smartphone.
+        </p>
+      </div>
+      <div class="pt-1">
+        <button
+          id="btnEmptyNewEval"
+          type="button"
+          class="px-6 py-3.5 rounded-2xl text-sm sm:text-base font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-sm transition inline-flex items-center gap-2"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+          </svg>
+          Nouvelle évaluation
+        </button>
+      </div>
+    </div>
+
+    <!-- Grille des évaluations enregistrées -->
+    <div id="evaluationsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+
+    <!-- Encart mis en avant : Sauvegarde & Transfert (.json) -->
+    <div class="bg-gradient-to-br from-slate-800 to-slate-900 text-white rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="space-y-1.5 max-w-xl">
+        <div class="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-teal-300">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
+          </svg>
+          Sauvegardez vos évaluations (.json)
+        </div>
+        <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+          Exportez un fichier <strong>.json</strong> pour créer une sauvegarde contenant toutes vos évaluations.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap sm:flex-col gap-2 shrink-0">
+        <button
+          id="btnBackupJson"
+          type="button"
+          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-teal-500 hover:bg-teal-400 text-slate-950 shadow-xs transition flex items-center justify-center gap-2"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+          </svg>
+          Sauvegarder (.json)
+        </button>
+
+        <label class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition flex items-center justify-center gap-2 cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+          </svg>
+          Restaurer (.json)
+          <input id="inputRestoreJson" type="file" accept=".json,application/json" class="hidden" />
+        </label>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== VUE 2 : ÉVALUATION EN COURS ==================== -->
+  <main id="evaluationView" class="hidden flex-1 max-w-3xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-6 space-y-4">
+    <!-- Bandeau Mode Collègue / Évaluateur invité (?eval=ID) -->
+    <div id="colleagueBanner" class="hidden bg-gradient-to-br from-teal-700 to-emerald-800 text-white rounded-3xl p-4 sm:p-5 shadow-sm space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-white/15 text-teal-50 border border-white/20">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+            </svg>
+            Évaluation partagée • Paramètres verrouillés
+          </span>
+        </div>
+        <button
+          id="btnExitColleaguePreview"
+          type="button"
+          class="hidden px-3 py-1.5 rounded-xl text-xs font-bold bg-white/15 hover:bg-white/25 text-white border border-white/20 transition"
+        >
+          &larr; Retour espace enseignant
+        </button>
+      </div>
+
+      <p class="text-xs sm:text-sm text-teal-50/90 leading-relaxed">
+        Évaluez vos étudiants ci-dessous, indiquez votre nom puis cliquez sur <strong>Envoyer mes évaluations</strong> pour transmettre vos notes à l'enseignant responsable.
+      </p>
+
+      <div class="flex flex-col sm:flex-row gap-2.5">
+        <input
+          id="colleagueNameInput"
+          type="text"
+          maxlength="150"
+          placeholder="Votre nom d'évaluateur (ex : M. Dupont)..."
+          class="flex-1 px-3.5 py-2.5 rounded-xl bg-white text-slate-900 placeholder:text-slate-400 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-teal-300"
+        />
+        <button
+          id="btnSubmitColleague"
+          type="button"
+          class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs transition flex items-center justify-center gap-2 shrink-0"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+          </svg>
+          Envoyer mes évaluations
+        </button>
+      </div>
+
+      <div id="colleagueConfirmCard" class="hidden rounded-2xl bg-white/15 border border-white/25 px-4 py-3 text-xs sm:text-sm font-semibold text-white flex items-center gap-2.5">
+        <svg class="w-5 h-5 text-emerald-300 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span id="colleagueConfirmText">Vos évaluations ont bien été transmises à l'enseignant responsable !</span>
+      </div>
+    </div>
+
+    <!-- En-tête de l'évaluation active -->
+    <div class="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div class="space-y-1 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="evalModeBadge" class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
+              Individuelle
+            </span>
+            <span id="evalScopeSplitBadge" class="hidden text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+              Collectif 50% • Individuel 50%
+            </span>
+            <span id="evalSharedActiveBadge" class="hidden text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              Partage actif
+            </span>
+          </div>
+          <h1 id="evalTitleHeading" class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight break-words">
+            Titre de l'évaluation
+          </h1>
+          <p id="evalStatsLine" class="text-xs sm:text-sm text-slate-500">
+            0 / 0 évalués • Moyenne : —
+          </p>
+        </div>
+
+        <!-- Boutons d'actions de l'évaluation -->
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            id="btnOpenShare"
+            type="button"
+            class="px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200/80 transition flex items-center gap-1.5"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186l9.566-5.314m-9.566 7.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-12.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z" />
+            </svg>
+            Partager
+          </button>
+
+          <button
+            id="btnOpenBilan"
+            type="button"
+            class="px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 transition flex items-center gap-1.5"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+            </svg>
+            Bilan
+          </button>
+
+          <button
+            id="btnOpenSettings"
+            type="button"
+            class="px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 hover:bg-slate-200/80 text-slate-700 transition flex items-center gap-1.5"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
+            </svg>
+            Paramètres
+          </button>
+
+          <button
+            id="btnOpenExport"
+            type="button"
+            class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition flex items-center gap-1.5"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+            Exporter
+          </button>
+        </div>
+      </div>
+
+      <!-- Barre de progression -->
+      <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+        <div id="evalProgressBar" class="h-full bg-gradient-to-r from-teal-500 to-emerald-500 transition-all duration-300" style="width: 0%"></div>
+      </div>
+
+      <!-- Barre de filtres : Menu déroulant Groupe + Recherche -->
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-1">
+        <div class="sm:col-span-5">
+          <label for="groupFilterSelect" class="sr-only">Filtrer par groupe</label>
+          <select
+            id="groupFilterSelect"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer"
+          ></select>
+        </div>
+        <div class="sm:col-span-7 relative">
+          <label for="searchStudentInput" class="sr-only">Rechercher</label>
+          <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+          </svg>
+          <input
+            id="searchStudentInput"
+            type="search"
+            placeholder="Rechercher par nom, numéro ou sous-groupe..."
+            class="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+        </div>
+      </div>
+
+      <!-- Curseur bascule Par étudiant / Par compétence (mode individuel uniquement) -->
+      <div id="indivViewToggleWrap" class="hidden pt-1 flex items-center justify-between gap-2 border-t border-slate-100">
+        <span class="text-xs font-semibold text-slate-500">Mode d'affichage :</span>
+        <div class="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200/80">
+          <button
+            id="btnModeByStudent"
+            type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold transition bg-white text-teal-700 shadow-2xs"
+          >
+            Par étudiant
+          </button>
+          <button
+            id="btnModeByCompetency"
+            type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:text-slate-900"
+          >
+            Par compétence
+          </button>
+        </div>
+      </div>
+
+      <!-- Sélecteur de compétence active (quand affichage "Par compétence") -->
+      <div id="competencySelectorBar" class="hidden pt-2 border-t border-slate-100">
+        <div class="flex items-center gap-2">
+          <button
+            id="btnPrevCompetency"
+            type="button"
+            title="Compétence précédente"
+            class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition"
+          >
+            &lsaquo;
+          </button>
+          <select
+            id="activeCompetencySelect"
+            class="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-teal-50/70 border border-teal-200 text-xs sm:text-sm font-bold text-teal-950 focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer"
+          ></select>
+          <button
+            id="btnNextCompetency"
+            type="button"
+            title="Compétence suivante"
+            class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition"
+          >
+            &rsaquo;
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Liste en 1 colonne (étudiants, compétences ou sous-groupes) -->
+    <div id="evaluationItemsList" class="space-y-2.5 pb-10"></div>
+  </main>
+
+  <!-- ==================== MODALE 1 : ASSISTANT NOUVELLE ÉVALUATION ==================== -->
+  <div id="wizardModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <!-- En-tête modale -->
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <span id="wizardStepBadge" class="text-[11px] font-bold uppercase tracking-wider text-teal-600">Étape 1 / 2</span>
+          <h2 id="wizardTitle" class="text-lg font-extrabold text-slate-900">Nouvelle évaluation de TP</h2>
+        </div>
+        <button id="btnCloseWizard" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+          &times;
+        </button>
+      </div>
+
+      <!-- Corps Étape 1 : Choix du mode, titre et import fichier -->
+      <div id="wizardStep1" class="p-5 overflow-y-auto space-y-5">
+        <!-- Choix du mode -->
+        <div class="space-y-2">
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">Type d'évaluation</label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              id="btnWizModeIndiv"
+              type="button"
+              class="p-3.5 rounded-2xl border-2 border-teal-600 bg-teal-50/60 text-left transition"
+            >
+              <div class="font-bold text-sm text-slate-900 flex items-center justify-between">
+                <span>Évaluation individuelle</span>
+                <span class="w-2.5 h-2.5 rounded-full bg-teal-600"></span>
+              </div>
+              <p class="text-xs text-slate-600 mt-1">Chaque étudiant est évalué séparément sur l'ensemble des compétences.</p>
+            </button>
+
+            <button
+              id="btnWizModeSubgroup"
+              type="button"
+              class="p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-slate-300 text-left transition"
+            >
+              <div class="font-bold text-sm text-slate-900 flex items-center justify-between">
+                <span>Par sous-groupes</span>
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+              </div>
+              <p class="text-xs text-slate-600 mt-1">3 à 5 étudiants évalués simultanément (part collective + part individuelle).</p>
+            </button>
+          </div>
+        </div>
+
+        <!-- Titre de l'évaluation -->
+        <div class="space-y-1.5">
+          <label for="wizTitleInput" class="block text-xs font-bold uppercase tracking-wider text-slate-500">
+            Titre de l'évaluation
+          </label>
+          <input
+            id="wizTitleInput"
+            type="text"
+            placeholder="Ex : TP3 Chimie Analytique — BUT1 (nom du fichier par défaut)"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+        </div>
+
+        <!-- Zone d'import tableur -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">Fichier tableur (.xlsx, .xls, .csv)</label>
+            <button
+              id="btnDownloadTemplate"
+              type="button"
+              class="text-xs font-bold text-teal-700 hover:text-teal-800 underline underline-offset-2"
+            >
+              Télécharger un modèle .xlsx
+            </button>
+          </div>
+
+          <label class="block border-2 border-dashed border-slate-300 hover:border-teal-500 bg-slate-50/70 hover:bg-teal-50/30 rounded-2xl p-6 text-center cursor-pointer transition">
+            <svg class="w-8 h-8 text-teal-600 mx-auto mb-2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+            </svg>
+            <span class="block text-sm font-bold text-slate-800">Choisir un fichier tableur</span>
+            <span id="wizTemplateHint" class="block text-xs text-slate-500 mt-1">
+              Colonnes attendues : Groupe | Numéro d'étudiant | Nom | Compétence 1 | Compétence 2...
+            </span>
+            <input id="wizFileInput" type="file" accept=".xlsx,.xls,.csv,.txt" class="hidden" />
+          </label>
+        </div>
+
+        <div id="wizParseFeedback" class="hidden rounded-2xl p-3.5 text-xs font-medium"></div>
+      </div>
+
+      <!-- Corps Étape 2 : Paramétrage des coefficients, périmètres et échelle -->
+      <div id="wizardStep2" class="hidden p-5 overflow-y-auto space-y-5 bg-slate-50/60">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-slate-900">Compétences &amp; Coefficients</h3>
+              <p class="text-xs text-slate-500">Ajustez les coefficients (et la répartition Collectif / Individuel si applicable).</p>
+            </div>
+            <span id="wizSplitSummary" class="hidden text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+              Collectif 50% • Individuel 50%
+            </span>
+          </div>
+
+          <div id="wizCompetenciesList" class="space-y-2"></div>
+        </div>
+
+        <!-- Niveaux d'évaluation figés & Note maximale -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-extrabold text-slate-900">Niveaux d'évaluation &amp; Note maximale</h3>
+            <div class="flex items-center gap-1.5">
+              <label for="wizMaxScore" class="text-xs font-bold text-slate-600">Note sur</label>
+              <input
+                id="wizMaxScore"
+                type="number"
+                min="1"
+                step="1"
+                value="20"
+                class="w-16 h-9 text-center rounded-xl border border-slate-200 font-extrabold text-sm text-slate-900"
+              />
+            </div>
+          </div>
+          <ul class="space-y-1.5 text-xs text-slate-700 pt-1">
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-A border font-extrabold flex items-center justify-center shrink-0">A</span>
+              <span><strong>Très bonne maîtrise</strong> de la compétence</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-B border font-extrabold flex items-center justify-center shrink-0">B</span>
+              <span><strong>Bonne maîtrise</strong> de la compétence</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-C border font-extrabold flex items-center justify-center shrink-0">C</span>
+              <span>Compétence <strong>en cours d'acquisition</strong></span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-D border font-extrabold flex items-center justify-center shrink-0">D</span>
+              <span><strong>Maîtrise insuffisante</strong> de la compétence</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-E border font-extrabold flex items-center justify-center shrink-0">E</span>
+              <span>Compétence <strong>non traitée ou aucune maîtrise</strong> de la compétence</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Pied de modale Assistant -->
+      <div class="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-between gap-2">
+        <button
+          id="btnWizBack"
+          type="button"
+          class="hidden px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 transition"
+        >
+          &larr; Retour
+        </button>
+        <div class="ml-auto flex items-center gap-2">
+          <button
+            id="btnWizCreate"
+            type="button"
+            class="hidden px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-xs transition"
+          >
+            Démarrer l'évaluation
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 2 : ÉVALUATION D'UN ÉTUDIANT (MODE INDIVIDUEL) ==================== -->
+  <div id="studentModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[94vh] flex flex-col overflow-hidden">
+      <!-- En-tête fiche étudiant -->
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 text-xs font-semibold text-slate-500">
+            <span id="stuModalGroup" class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold">Groupe</span>
+            <span id="stuModalNumber">N° —</span>
+          </div>
+          <h2 id="stuModalName" class="text-lg sm:text-xl font-extrabold text-slate-900 truncate mt-0.5">Nom Étudiant</h2>
+        </div>
+
+        <div class="flex items-center gap-2.5 shrink-0">
+          <div class="text-right">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Note finale</div>
+            <div id="stuModalScore" class="text-lg sm:text-xl font-extrabold text-teal-700">—</div>
+          </div>
+          <button id="btnCloseStudentModal" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+            &times;
+          </button>
+        </div>
+      </div>
+
+      <!-- Liste des compétences & Bonus/Malus & Remarque -->
+      <div class="p-4 sm:p-5 overflow-y-auto space-y-4 bg-slate-50/70 flex-1">
+        <!-- Statut de présence / Absence -->
+        <div id="stuModalAbsenceBox" class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Présence</span>
+                <span id="stuModalAbsentBadge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200">
+                  Absent(e)
+                </span>
+              </div>
+              <p id="stuModalAbsenceHint" class="text-[11px] text-slate-500 mt-0.5">
+                Déclarer l'étudiant absent annule son évaluation.
+              </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button
+                id="btnStuDeclareAbsent"
+                type="button"
+                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition"
+              >
+                Déclarer absent(e)
+              </button>
+              <button
+                id="btnStuMarkPresent"
+                type="button"
+                class="hidden px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition"
+              >
+                Rétablir présent(e)
+              </button>
+            </div>
+          </div>
+
+          <div id="stuModalAbsentDateWrap" class="hidden pt-2 border-t border-rose-200/70 flex flex-wrap items-center justify-between gap-2">
+            <label for="stuModalAbsentDate" class="text-xs font-bold text-rose-800">Date de l'absence :</label>
+            <input
+              id="stuModalAbsentDate"
+              type="date"
+              class="px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-400"
+            />
+          </div>
+        </div>
+
+        <div id="stuModalEvalFields" class="space-y-4">
+          <div id="stuModalCompetencies" class="space-y-2.5"></div>
+
+          <!-- Bonus / Malus individuel -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Bonus / Malus (points)</span>
+                  <span id="stuMalusSummaryBadge"></span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">Ajoutez (+) ou retirez (−) des points sur la note finale.</p>
+              </div>
+              <button
+                id="stuMalusToggle"
+                type="button"
+                role="switch"
+                aria-checked="false"
+                aria-label="Afficher ou masquer le bonus / malus"
+                class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full bg-slate-300 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2"
+              >
+                <span
+                  id="stuMalusToggleKnob"
+                  class="pointer-events-none inline-block h-4 w-4 translate-x-1 rounded-full bg-white shadow-sm transition-transform duration-200"
+                ></span>
+              </button>
+            </div>
+
+            <div id="stuMalusBody" class="hidden pt-2.5 border-t border-slate-100 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-slate-600">Ajustement (points)</span>
+                <div class="flex items-center gap-1.5">
+                  <button id="btnStuMalusMinus" type="button" class="w-9 h-9 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold text-base">−</button>
+                  <input
+                    id="stuModalMalusInput"
+                    type="number"
+                    step="0.5"
+                    value="0"
+                    class="w-16 h-9 text-center rounded-xl border border-slate-200 font-extrabold text-sm text-slate-900"
+                  />
+                  <button id="btnStuMalusPlus" type="button" class="w-9 h-9 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-extrabold text-base">+</button>
+                </div>
+              </div>
+              <input
+                id="stuModalMalusComment"
+                type="text"
+                placeholder="Motif du bonus ou malus (optionnel)..."
+                class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+            </div>
+          </div>
+        </div>
+
+        <!-- Remarque générale -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-1.5">
+          <label for="stuModalNote" class="block text-xs font-extrabold uppercase tracking-wider text-slate-700">Remarque (optionnelle)</label>
+          <textarea
+            id="stuModalNote"
+            rows="2"
+            placeholder="Commentaire sur le travail de l'étudiant..."
+            class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          ></textarea>
+        </div>
+      </div>
+
+      <!-- Navigation Précédent / Suivant -->
+      <div class="px-4 py-3 border-t border-slate-200 bg-white flex items-center justify-between gap-2">
+        <button
+          id="btnPrevStudent"
+          type="button"
+          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 transition flex items-center gap-1.5"
+        >
+          &larr; Précédent
+        </button>
+        <span id="stuModalPosition" class="text-xs font-semibold text-slate-500">1 / 1</span>
+        <button
+          id="btnNextStudent"
+          type="button"
+          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white transition flex items-center gap-1.5"
+        >
+          Suivant &rarr;
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 3 : ÉVALUATION D'UN SOUS-GROUPE ==================== -->
+  <div id="subgroupModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-3xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[95vh] flex flex-col overflow-hidden">
+      <!-- En-tête sous-groupe -->
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <span id="sgModalGroupBadge" class="text-xs font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">Groupe</span>
+            <span id="sgModalCountBadge" class="text-xs font-semibold text-slate-500">3 étudiants</span>
+          </div>
+          <h2 id="sgModalTitle" class="text-lg sm:text-xl font-extrabold text-slate-900 mt-0.5">Sous-groupe</h2>
+        </div>
+        <button id="btnCloseSubgroupModal" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+          &times;
+        </button>
+      </div>
+
+      <!-- Bandeau récapitulatif des étudiants du sous-groupe -->
+      <div id="sgModalMembersBar" class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap gap-2"></div>
+
+      <!-- Corps défilant : Présence + Partie Collective + Partie Individuelle -->
+      <div class="p-4 sm:p-5 overflow-y-auto space-y-5 bg-slate-50/60 flex-1">
+        <!-- PRÉSENCE DES MEMBRES DU SOUS-GROUPE -->
+        <section class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+              Présence des étudiants (déclarer une absence annule l'évaluation)
+            </h3>
+          </div>
+          <div id="sgModalAbsenceList" class="space-y-2"></div>
+        </section>
+
+        <!-- PARTIE COLLECTIVE -->
+        <section class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
+              Partie collective (commune au sous-groupe)
+            </h3>
+          </div>
+
+          <div id="sgModalCollectiveList" class="space-y-2"></div>
+
+          <!-- Bonus / Malus collectif -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="text-xs font-bold text-slate-700">Bonus / Malus collectif (points)</span>
+                <span id="sgColMalusSummaryBadge"></span>
+              </div>
+              <button
+                id="sgColMalusToggle"
+                type="button"
+                role="switch"
+                aria-checked="false"
+                aria-label="Afficher ou masquer le bonus / malus collectif"
+                class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full bg-slate-300 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+              >
+                <span
+                  id="sgColMalusToggleKnob"
+                  class="pointer-events-none inline-block h-4 w-4 translate-x-1 rounded-full bg-white shadow-sm transition-transform duration-200"
+                ></span>
+              </button>
+            </div>
+
+            <div id="sgColMalusBody" class="hidden pt-2.5 border-t border-slate-100 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-slate-600">Ajustement collectif (points)</span>
+                <div class="flex items-center gap-1.5">
+                  <button id="btnSgColMalusMinus" type="button" class="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold">−</button>
+                  <input
+                    id="sgColMalusInput"
+                    type="number"
+                    step="0.5"
+                    value="0"
+                    class="w-16 h-8 text-center rounded-lg border border-slate-200 font-extrabold text-sm text-slate-900"
+                  />
+                  <button id="btnSgColMalusPlus" type="button" class="w-8 h-8 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-extrabold">+</button>
+                </div>
+              </div>
+              <input
+                id="sgColMalusComment"
+                type="text"
+                placeholder="Motif du bonus/malus collectif (optionnel)..."
+                class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+          </div>
+
+          <!-- Remarque collective -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-1.5">
+            <label for="sgModalNote" class="block text-xs font-bold text-slate-700">Remarque collective (optionnelle)</label>
+            <textarea
+              id="sgModalNote"
+              rows="2"
+              placeholder="Observation commune au sous-groupe..."
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            ></textarea>
+          </div>
+        </section>
+
+        <!-- PARTIE INDIVIDUELLE -->
+        <section class="space-y-3 pt-2 border-t border-slate-200">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-teal-700 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-teal-600"></span>
+              Partie individuelle
+            </h3>
+            <button
+              id="btnToggleSgReorder"
+              type="button"
+              class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 transition flex items-center gap-1"
+            >
+              <svg class="w-3.5 h-3.5 text-teal-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 7.5L7.5 3m0 0L12 7.5M7.5 3v13.5m13.5 0L16.5 21m0 0L12 16.5m4.5 4.5V7.5" />
+              </svg>
+              Ordre des étudiants
+            </button>
+          </div>
+
+          <!-- Panneau de réorganisation de l'ordre des étudiants -->
+          <div id="sgReorderPanel" class="hidden bg-amber-50/80 border border-amber-200 rounded-2xl p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-amber-900">Réorganiser l'ordre d'affichage des étudiants :</span>
+              <button id="btnCloseSgReorder" type="button" class="text-xs font-bold text-amber-800 underline">Terminer</button>
+            </div>
+            <div id="sgReorderList" class="space-y-1.5"></div>
+          </div>
+
+          <!-- Grille des compétences individuelles -->
+          <div id="sgModalIndividualList" class="space-y-3"></div>
+
+          <!-- Remarques individuelles (placées avant les bonus/malus individuels) -->
+          <div id="sgModalIndivNotesWrap" class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+            <h4 class="text-xs font-bold text-slate-700">Remarques individuelles (optionnelles)</h4>
+            <div id="sgModalIndivNotesList" class="space-y-2"></div>
+          </div>
+
+          <!-- Bonus / Malus individuels -->
+          <div id="sgModalIndivMalusWrap" class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <h4 class="text-xs font-bold text-slate-700">Bonus / Malus individuels (points)</h4>
+                <span id="sgIndivMalusSummaryBadge"></span>
+              </div>
+              <button
+                id="sgIndivMalusToggle"
+                type="button"
+                role="switch"
+                aria-checked="false"
+                aria-label="Afficher ou masquer les bonus / malus individuels"
+                class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full bg-slate-300 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2"
+              >
+                <span
+                  id="sgIndivMalusToggleKnob"
+                  class="pointer-events-none inline-block h-4 w-4 translate-x-1 rounded-full bg-white shadow-sm transition-transform duration-200"
+                ></span>
+              </button>
+            </div>
+            <div id="sgModalIndivMalusList" class="hidden pt-2 border-t border-slate-100 space-y-2.5"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Pied navigation sous-groupes -->
+      <div class="px-4 py-3 border-t border-slate-200 bg-white flex items-center justify-between gap-2">
+        <button
+          id="btnPrevSubgroup"
+          type="button"
+          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 transition"
+        >
+          &larr; Précédent
+        </button>
+        <span id="sgModalPosition" class="text-xs font-semibold text-slate-500">1 / 1</span>
+        <button
+          id="btnNextSubgroup"
+          type="button"
+          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white transition"
+        >
+          Suivant &rarr;
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 4 : PARAMÈTRES (COEFFS & NIVEAUX) ==================== -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="text-lg font-extrabold text-slate-900">Paramètres de l'évaluation</h2>
+        <button id="btnCloseSettings" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+          &times;
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-5 bg-slate-50/60 flex-1">
+        <!-- Bandeau lecture seule (mode collègue / évaluation partagée) -->
+        <div id="settingsReadOnlyBanner" class="hidden rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs font-semibold text-amber-900 flex items-center gap-2.5">
+          <svg class="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+          </svg>
+          <span>Mode lecture seule — Les paramètres de cette évaluation partagée sont consultables mais ne peuvent être modifiés que par l'enseignant responsable.</span>
+        </div>
+
+        <!-- Titre -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+          <label for="setTitleInput" class="block text-xs font-bold uppercase tracking-wider text-slate-500">Titre de l'évaluation</label>
+          <input
+            id="setTitleInput"
+            type="text"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed"
+          />
+        </div>
+
+        <!-- Compétences & Coefficients -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-slate-900">Compétences &amp; Coefficients</h3>
+              <p id="setCompetenciesSubtitle" class="text-xs text-slate-500">Modifiez l'intitulé, le coefficient ou ajoutez de nouvelles compétences.</p>
+            </div>
+            <span id="setSplitSummary" class="hidden text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+              Collectif 50% • Individuel 50%
+            </span>
+          </div>
+          <div id="setCompetenciesList" class="space-y-2"></div>
+          <button
+            id="btnAddSettingCompetency"
+            type="button"
+            class="w-full py-2.5 px-3 rounded-xl border-2 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/40 hover:bg-teal-50 text-teal-800 text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+            </svg>
+            Ajouter une compétence
+          </button>
+        </div>
+
+        <!-- Niveaux d'évaluation figés & Note maximale -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-extrabold text-slate-900">Niveaux d'évaluation &amp; Note maximale</h3>
+            <div class="flex items-center gap-1.5">
+              <label for="setMaxScore" class="text-xs font-bold text-slate-600">Note sur</label>
+              <input id="setMaxScore" type="number" min="1" step="1" class="w-16 h-9 text-center rounded-xl border border-slate-200 font-extrabold text-sm disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed" />
+            </div>
+          </div>
+          <ul class="space-y-1.5 text-xs text-slate-700 pt-1">
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-A border font-extrabold flex items-center justify-center shrink-0">A</span>
+              <span><strong>Très bonne maîtrise</strong> de la compétence</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-B border font-extrabold flex items-center justify-center shrink-0">B</span>
+              <span><strong>Bonne maîtrise</strong> de la compétence</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-C border font-extrabold flex items-center justify-center shrink-0">C</span>
+              <span>Compétence <strong>en cours d'acquisition</strong></span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-D border font-extrabold flex items-center justify-center shrink-0">D</span>
+              <span><strong>Maîtrise insuffisante</strong> de la compétence</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-E border font-extrabold flex items-center justify-center shrink-0">E</span>
+              <span>Compétence <strong>non traitée ou aucune maîtrise</strong> de la compétence</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="bg-white px-5 py-3.5 border-t border-slate-200 flex justify-end gap-2">
+        <button id="btnCancelSettings" type="button" class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100">
+          Annuler
+        </button>
+        <button id="btnSaveSettings" type="button" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-xs">
+          Enregistrer
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 5 : BILAN DES COMPÉTENCES ==================== -->
+  <div id="bilanModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-extrabold text-slate-900">Bilan par compétence</h2>
+          <p id="bilanSubtitle" class="text-xs text-slate-500">Répartition des niveaux A, B, C, D, E</p>
+        </div>
+        <button id="btnCloseBilan" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+          &times;
+        </button>
+      </div>
+
+      <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <label for="bilanGroupFilter" class="text-xs font-bold text-slate-600">Groupe :</label>
+          <select id="bilanGroupFilter" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800"></select>
+        </div>
+        <div class="flex items-center gap-2 text-[11px] font-bold">
+          <span class="px-2 py-0.5 rounded bg-emerald-600 text-white">A</span>
+          <span class="px-2 py-0.5 rounded bg-green-600 text-white">B</span>
+          <span class="px-2 py-0.5 rounded bg-amber-500 text-white">C</span>
+          <span class="px-2 py-0.5 rounded bg-orange-600 text-white">D</span>
+          <span class="px-2 py-0.5 rounded bg-rose-600 text-white">E</span>
+        </div>
+      </div>
+
+      <div id="bilanContent" class="p-5 overflow-y-auto space-y-3 bg-slate-50/50 flex-1"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 6 : EXPORTER (EXCEL, CSV, PDF) ==================== -->
+  <div id="exportModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="text-lg font-extrabold text-slate-900">Exporter les résultats</h2>
+        <button id="btnCloseExport" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+          &times;
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 bg-slate-50/60">
+        <!-- Résumé -->
+        <div id="exportSummaryBox" class="bg-white rounded-2xl border border-slate-200 p-4 text-xs sm:text-sm text-slate-700 space-y-1"></div>
+
+        <!-- Export Tableur -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div>
+            <h3 class="text-sm font-extrabold text-slate-900">Fichier tableur (notes &amp; bilan)</h3>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Contient les lettres par compétence, les bonus/malus, les remarques, la note finale et un 2<sup>e</sup> onglet <strong>Barème &amp; Bilan</strong>.
+            </p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              id="btnExportXlsx"
+              type="button"
+              class="px-4 py-3 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition flex items-center justify-center gap-2"
+            >
+              Télécharger Excel (.xlsx)
+            </button>
+            <button
+              id="btnExportCsv"
+              type="button"
+              class="px-4 py-3 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 hover:bg-slate-900 text-white transition flex items-center justify-center gap-2"
+            >
+              Télécharger CSV (.csv)
+            </button>
+          </div>
+        </div>
+
+        <!-- Export Fiches Individuelles PDF -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div>
+            <h3 class="text-sm font-extrabold text-slate-900">Fiches individuelles (PDF)</h3>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Génère un document PDF avec <strong>une page par étudiant</strong> récapitulant ses compétences, bonus/malus, remarques et note finale.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="pdfGroupFilterSelect" class="block text-[11px] font-bold text-slate-600 mb-1">Groupe à exporter</label>
+              <select id="pdfGroupFilterSelect" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"></select>
+            </div>
+            <div>
+              <label for="pdfIdentityModeSelect" class="block text-[11px] font-bold text-slate-600 mb-1">Identifiant affiché sur la fiche</label>
+              <select id="pdfIdentityModeSelect" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800">
+                <option value="name">Nom de l'étudiant</option>
+                <option value="number">Numéro d'étudiant uniquement</option>
+                <option value="both">Nom et numéro d'étudiant</option>
+              </select>
+            </div>
+          </div>
+
+          <button
+            id="btnExportPdf"
+            type="button"
+            class="w-full px-4 py-3 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition flex items-center justify-center gap-2"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+            </svg>
+            Générer les fiches PDF (1 page / étudiant)
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 7 : INFORMATIONS & GUIDE ==================== -->
+  <div id="infoModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="text-lg font-extrabold text-slate-900">Mode d'emploi d'ÉvalTP</h2>
+        <button id="btnCloseInfo" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+          &times;
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 bg-slate-50/60 text-sm text-slate-700">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+          <h3 class="font-extrabold text-slate-900">1. Comptes enseignants PocketBase &amp; Partage collègue; sauvegarde</h3>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            Chaque enseignant gère ses propres évaluations et peut activer un lien de partage sécurisé . Un collègue disposant de ce lien peut évaluer les étudiants et vous transmettre ses notes, sans jamais pouvoir modifier les paramètres de votre grille.
+            <br>Les évaluations sont stockées dans une base de données, elles peuvent également être sauvegardées dans un fichier au format <strong>.json</strong>
+          </p>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+          <h3 class="font-extrabold text-slate-900">2. Préparer votre fichier tableur (.xlsx ou .csv)</h3>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            Votre fichier doit contenir les colonnes : <strong>Groupe de TP</strong>, (optionnellement <strong>Sous-groupe</strong> pour les TP en équipe), <strong>Numéro d'étudiant</strong>, <strong>Nom</strong>, puis une colonne par <strong>Compétence</strong>. Des modèles prêts à l'emploi sont téléchargeables lors de la création d'une évaluation.
+            <br>Les compétences peuvent également être définies par la suite dans les paramètres.
+          </p>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+          <h3 class="font-extrabold text-slate-900">3. Régler les paramètres de votre évaluation</h3>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            Ajuster le poids de chaque compétence.<br>Pour les évaluations <strong>en équipe</strong>, il est possible de préciser si l'évaluation de la compétence est <strong>collective ou individuelle</strong>.
+            <br> Il est possible d'éditer (ajouter, modifier, supprimer) des compétences.
+          </p>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+          <h3 class="font-extrabold text-slate-900">4. Évaluer en direct sur tablette ou smartphone</h3>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            Évaltp peut être installée comme une application sur votre smartphone ou votre tablette.
+            L'évaluation se fait par attribution d'une lettre de <strong>A à E</strong> pour chaque compétence selon l'échelle suivante :
+          </p>
+          <ul class="space-y-1 text-xs text-slate-700 pl-1">
+            <li><strong class="text-emerald-700">A</strong> : Très bonne maîtrise de la compétence</li>
+            <li><strong class="text-green-700">B</strong> : Bonne maîtrise de la compétence</li>
+            <li><strong class="text-amber-700">C</strong> : Compétence en cours d'acquisition</li>
+            <li><strong class="text-orange-700">D</strong> : Maîtrise insuffisante de la compétence</li>
+            <li><strong class="text-rose-700">E</strong> : Compétence non traitée ou aucune maîtrise de la compétence</li>
+          </ul>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed pt-1">
+            La correspondance pour chaque lettre avec un nombre est : (A = 4; B = 3; C = 2; D = 1; E = 0)<br>
+            La note finale (arrondie à <strong>0,5 point</strong>) s'affiche automatiquement dès que 100 % des compétences de l'étudiant sont évaluées. Vous pouvez ajouter un <strong>Bonus / Malus</strong> (en points) et des remarques à tout moment.
+          </p>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+          <h3 class="font-extrabold text-slate-900">5. Bilan &amp; Exports</h3>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            Consultez à tout moment la fenêtre <strong>Bilan</strong> pour visualiser les pourcentages de réussite par compétence, puis exportez un fichier <strong>Excel (.xlsx)</strong> complet (2 onglets) ou des <strong>fiches individuelles PDF</strong> (1 page par étudiant, nominatives ou anonymisées par numéro).
+          </p>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-slate-200 bg-white flex justify-end">
+        <button id="btnCloseInfoBottom" type="button" class="px-5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white">
+          J'ai compris
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 8 : CONFIRMATION PERSONNALISÉE ==================== -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-xl border border-slate-200 p-5 space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+          </svg>
+        </div>
+        <div class="min-w-0 space-y-1">
+          <h3 id="confirmTitle" class="text-base font-extrabold text-slate-900 leading-snug">Confirmation</h3>
+          <p id="confirmMessage" class="text-sm text-slate-600 leading-relaxed"></p>
+        </div>
+      </div>
+
+      <div id="confirmDetailsBox" class="hidden rounded-2xl bg-rose-50/70 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-900 space-y-1"></div>
+
+      <label id="confirmCheckWrap" class="hidden flex items-start gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer select-none">
+        <input
+          id="confirmCheckbox"
+          type="checkbox"
+          class="mt-0.5 w-4 h-4 rounded border-slate-300 accent-rose-600 cursor-pointer shrink-0"
+        />
+        <span id="confirmCheckLabel" class="text-xs font-semibold text-slate-700 leading-snug">
+          Je confirme cette suppression définitive.
+        </span>
+      </label>
+
+      <div class="flex justify-end gap-2 pt-1">
+        <button id="btnConfirmCancel" type="button" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 transition">
+          Annuler
+        </button>
+        <button id="btnConfirmOk" type="button" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white transition">
+          Confirmer
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 9 : PARTAGE COLLÈGUE & SOUMISSIONS ==================== -->
+  <div id="shareModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h2 class="text-lg font-extrabold text-slate-900">Partager avec un collègue</h2>
+          <p id="shareModalSubtitle" class="text-xs text-slate-500 truncate">Lien d'évaluation sécurisé</p>
+        </div>
+        <button id="btnCloseShare" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold shrink-0">
+          &times;
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 bg-slate-50/60 flex-1">
+        <!-- Activation du partage (is_shared) -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <h3 class="text-sm font-extrabold text-slate-900">Accès par lien de partage</h3>
+                <span id="shareStatusBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                  Désactivé
+                </span>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Activez pour permettre à un collègue d'évaluer sans modifier les paramètres.
+              </p>
+            </div>
+            <button
+              id="shareActiveToggle"
+              type="button"
+              role="switch"
+              aria-checked="false"
+              aria-label="Activer ou désactiver le lien de partage"
+              class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full bg-slate-300 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2"
+            >
+              <span
+                id="shareActiveKnob"
+                class="pointer-events-none inline-block h-5 w-5 translate-x-1 rounded-full bg-white shadow-sm transition-transform duration-200"
+              ></span>
+            </button>
+          </div>
+
+          <div id="shareLocalNotice" class="hidden rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-medium text-amber-900">
+            <strong>Mode local actif :</strong> l'activation fonctionne sur cet appareil pour tester l'aperçu collègue. Pour partager l'URL avec un autre ordinateur/tablette, connectez-vous à votre serveur PocketBase.
+          </div>
+
+          <div id="shareLinkSection" class="space-y-2.5 pt-2 border-t border-slate-100 transition-opacity">
+            <label for="shareUrlInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              URL à transmettre au collègue
+            </label>
+            <div class="flex gap-2">
+              <input
+                id="shareUrlInput"
+                type="text"
+                readonly
+                class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 select-all"
+              />
+              <button
+                id="btnCopyShareUrl"
+                type="button"
+                class="px-3.5 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 disabled:opacity-40 disabled:cursor-not-allowed text-white transition shrink-0"
+              >
+                Copier
+              </button>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+              <span class="text-[11px] text-slate-500">
+                Les compétences, coefficients et barèmes restent strictement verrouillés.
+              </span>
+              <button
+                id="btnPreviewColleague"
+                type="button"
+                class="text-xs font-bold text-teal-700 hover:text-teal-800 disabled:opacity-40 disabled:cursor-not-allowed underline underline-offset-2 shrink-0"
+              >
+                Tester l'aperçu
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Soumissions reçues des collègues -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-slate-900">Évaluations reçues des collègues</h3>
+              <p class="text-xs text-slate-500">Fusionnez les notes transmises dans votre grille principale.</p>
+            </div>
+            <button
+              id="btnRefreshSubmissions"
+              type="button"
+              class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+            >
+              Actualiser
+            </button>
+          </div>
+          <div id="shareSubmissionsList" class="space-y-2.5"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

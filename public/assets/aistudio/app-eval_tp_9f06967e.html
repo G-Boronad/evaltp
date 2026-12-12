@@ -1,0 +1,4095 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ÉvalTP — Évaluation de TP par compétences</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Police Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- SheetJS pour import/export Excel (.xlsx / .xls / .csv) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- jsPDF pour export fiches individuelles PDF -->
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Styles des pastilles de niveaux A à E */
+    .grade-btn {
+      transition: transform 0.08s ease, box-shadow 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+      user-select: none;
+    }
+    .grade-btn:active {
+      transform: scale(0.95);
+    }
+
+    .grade-A {
+      background-color: #ecfdf5;
+      color: #047857;
+      border-color: #6ee7b7;
+    }
+    .grade-A.selected {
+      background-color: #059669;
+      color: #ffffff;
+      border-color: #047857;
+      box-shadow: 0 4px 12px rgba(5, 150, 105, 0.28);
+    }
+
+    .grade-B {
+      background-color: #f0fdf4;
+      color: #15803d;
+      border-color: #86efac;
+    }
+    .grade-B.selected {
+      background-color: #16a34a;
+      color: #ffffff;
+      border-color: #15803d;
+      box-shadow: 0 4px 12px rgba(22, 163, 74, 0.28);
+    }
+
+    .grade-C {
+      background-color: #fffbeb;
+      color: #b45309;
+      border-color: #fcd34d;
+    }
+    .grade-C.selected {
+      background-color: #d97706;
+      color: #ffffff;
+      border-color: #b45309;
+      box-shadow: 0 4px 12px rgba(217, 119, 6, 0.28);
+    }
+
+    .grade-D {
+      background-color: #fff7ed;
+      color: #c2410c;
+      border-color: #fdba74;
+    }
+    .grade-D.selected {
+      background-color: #ea580c;
+      color: #ffffff;
+      border-color: #c2410c;
+      box-shadow: 0 4px 12px rgba(234, 88, 12, 0.28);
+    }
+
+    .grade-E {
+      background-color: #fff1f2;
+      color: #be123c;
+      border-color: #fda4af;
+    }
+    .grade-E.selected {
+      background-color: #e11d48;
+      color: #ffffff;
+      border-color: #be123c;
+      box-shadow: 0 4px 12px rgba(225, 29, 72, 0.28);
+    }
+
+    /* Barres de défilement discrètes */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- ==================== EN-TÊTE PRINCIPAL ==================== -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80 shadow-xs">
+    <div class="max-w-5xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+      <!-- Logo & Retour Accueil -->
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button
+          id="btnGoHome"
+          type="button"
+          title="Retour à la liste des évaluations"
+          class="flex items-center gap-2.5 text-left group focus:outline-none"
+        >
+          <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-teal-600 to-emerald-600 text-white flex items-center justify-center shadow-sm group-hover:shadow transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold text-slate-900 tracking-tight text-base sm:text-lg">ÉvalTP</span>
+              <span id="saveIndicator" class="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-full">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                Sauvegardé
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-500 truncate hidden sm:block">Évaluer par compétences</p>
+          </div>
+        </button>
+      </div>
+
+      <!-- Sélecteur rapide d'évaluation active (visible si >= 1 évaluation) -->
+      <div id="headerEvalSwitcherWrap" class="hidden flex-1 max-w-xs mx-2">
+        <label for="headerEvalSelect" class="sr-only">Évaluation active</label>
+        <select
+          id="headerEvalSelect"
+          class="w-full text-xs sm:text-sm font-semibold text-slate-800 bg-slate-100/90 hover:bg-slate-200/70 border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500 truncate cursor-pointer"
+        ></select>
+      </div>
+
+      <!-- Actions globales -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button
+          id="btnHeaderHome"
+          type="button"
+          class="hidden px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center gap-1.5"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" />
+          </svg>
+          <span class="hidden md:inline">Mes évaluations</span>
+        </button>
+
+        <button
+          id="btnNewEvalTop"
+          type="button"
+          class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-xs transition flex items-center gap-1.5"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+          </svg>
+          <span>Nouvelle évaluation</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== ZONE DE NOTIFICATION (TOAST) ==================== -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ==================== VUE 1 : TABLEAU DE BORD (MES ÉVALUATIONS) ==================== -->
+  <main id="dashboardView" class="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6">
+    <!-- En-tête de section -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Mes évaluations</h1>
+        <p class="text-sm text-slate-600 mt-1">
+          Gérer les évaluations de vos TP, saés, oraux. Vos données restent enregistrées localement dans le cache de votre navigateur.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          id="btnOpenInfo"
+          type="button"
+          class="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-2xs transition flex items-center gap-1.5"
+        >
+          <svg class="w-4 h-4 text-teal-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
+          </svg>
+          Informations
+        </button>
+
+        <button
+          id="btnLoadDemo"
+          type="button"
+          class="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 transition flex items-center gap-1.5"
+        >
+          <svg class="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+          </svg>
+          Charger 2 exemples
+        </button>
+      </div>
+    </div>
+
+    <!-- État vide (aucune évaluation créée) -->
+    <div id="emptyDashboardBox" class="hidden bg-white rounded-3xl border border-slate-200/90 shadow-xs p-8 sm:p-12 text-center space-y-5">
+      <div class="w-16 h-16 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mx-auto">
+        <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m3.75 9v6m3-3H9m1.5-12H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+        </svg>
+      </div>
+      <div class="max-w-md mx-auto space-y-2">
+        <h2 class="text-xl font-bold text-slate-900">Aucune évaluation enregistrée</h2>
+        <p class="text-sm text-slate-600">
+          Importez votre liste d'étudiants (`.xlsx` ou `.csv`) pour évaluer individuellement ou par sous-groupes en direct sur tablette ou smartphone.
+        </p>
+      </div>
+      <div class="pt-1">
+        <button
+          id="btnEmptyNewEval"
+          type="button"
+          class="px-6 py-3.5 rounded-2xl text-sm sm:text-base font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-sm transition inline-flex items-center gap-2"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+          </svg>
+          Nouvelle évaluation
+        </button>
+      </div>
+    </div>
+
+    <!-- Grille des évaluations enregistrées -->
+    <div id="evaluationsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+
+    <!-- Encart mis en avant : Sauvegarde & Transfert (.json) -->
+    <div class="bg-gradient-to-br from-slate-800 to-slate-900 text-white rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="space-y-1.5 max-w-xl">
+        <div class="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-teal-300">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
+          </svg>
+          Sécurité &amp; Transfert entre appareils (.json)
+        </div>
+        <h3 class="text-base sm:text-lg font-bold text-white">Protégez et transférez vos évaluations en cours</h3>
+        <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+          Vos grilles sont conservées automatiquement dans le cache de ce navigateur. Exportez un fichier <strong>.json</strong> pour créer une copie de sécurité (en cas de nettoyage du navigateur) ou reprendre exactement vos évaluations sur un autre appareil (tablette &harr; ordinateur).
+        </p>
+      </div>
+
+      <div class="flex flex-wrap sm:flex-col gap-2 shrink-0">
+        <button
+          id="btnBackupJson"
+          type="button"
+          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-teal-500 hover:bg-teal-400 text-slate-950 shadow-xs transition flex items-center justify-center gap-2"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+          </svg>
+          Sauvegarder (.json)
+        </button>
+
+        <label class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition flex items-center justify-center gap-2 cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+          </svg>
+          Restaurer (.json)
+          <input id="inputRestoreJson" type="file" accept=".json,application/json" class="hidden" />
+        </label>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== VUE 2 : ÉVALUATION EN COURS ==================== -->
+  <main id="evaluationView" class="hidden flex-1 max-w-3xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-6 space-y-4">
+    <!-- En-tête de l'évaluation active -->
+    <div class="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div class="space-y-1 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="evalModeBadge" class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
+              Individuelle
+            </span>
+            <span id="evalScopeSplitBadge" class="hidden text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+              Collectif 50% • Individuel 50%
+            </span>
+          </div>
+          <h1 id="evalTitleHeading" class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight break-words">
+            Titre de l'évaluation
+          </h1>
+          <p id="evalStatsLine" class="text-xs sm:text-sm text-slate-500">
+            0 / 0 évalués • Moyenne : —
+          </p>
+        </div>
+
+        <!-- Boutons d'actions de l'évaluation -->
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            id="btnOpenBilan"
+            type="button"
+            class="px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 transition flex items-center gap-1.5"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+            </svg>
+            Bilan
+          </button>
+
+          <button
+            id="btnOpenSettings"
+            type="button"
+            class="px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 hover:bg-slate-200/80 text-slate-700 transition flex items-center gap-1.5"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
+            </svg>
+            Paramètres
+          </button>
+
+          <button
+            id="btnOpenExport"
+            type="button"
+            class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition flex items-center gap-1.5"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+            Exporter
+          </button>
+        </div>
+      </div>
+
+      <!-- Barre de progression -->
+      <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+        <div id="evalProgressBar" class="h-full bg-gradient-to-r from-teal-500 to-emerald-500 transition-all duration-300" style="width: 0%"></div>
+      </div>
+
+      <!-- Barre de filtres : Menu déroulant Groupe + Recherche -->
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-1">
+        <div class="sm:col-span-5">
+          <label for="groupFilterSelect" class="sr-only">Filtrer par groupe</label>
+          <select
+            id="groupFilterSelect"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer"
+          ></select>
+        </div>
+        <div class="sm:col-span-7 relative">
+          <label for="searchStudentInput" class="sr-only">Rechercher</label>
+          <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+          </svg>
+          <input
+            id="searchStudentInput"
+            type="search"
+            placeholder="Rechercher par nom, numéro ou sous-groupe..."
+            class="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+        </div>
+      </div>
+
+      <!-- Curseur bascule Par étudiant / Par compétence (mode individuel uniquement) -->
+      <div id="indivViewToggleWrap" class="hidden pt-1 flex items-center justify-between gap-2 border-t border-slate-100">
+        <span class="text-xs font-semibold text-slate-500">Mode d'affichage :</span>
+        <div class="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200/80">
+          <button
+            id="btnModeByStudent"
+            type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold transition bg-white text-teal-700 shadow-2xs"
+          >
+            Par étudiant
+          </button>
+          <button
+            id="btnModeByCompetency"
+            type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:text-slate-900"
+          >
+            Par compétence
+          </button>
+        </div>
+      </div>
+
+      <!-- Sélecteur de compétence active (quand affichage "Par compétence") -->
+      <div id="competencySelectorBar" class="hidden pt-2 border-t border-slate-100">
+        <div class="flex items-center gap-2">
+          <button
+            id="btnPrevCompetency"
+            type="button"
+            title="Compétence précédente"
+            class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition"
+          >
+            &lsaquo;
+          </button>
+          <select
+            id="activeCompetencySelect"
+            class="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-teal-50/70 border border-teal-200 text-xs sm:text-sm font-bold text-teal-950 focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer"
+          ></select>
+          <button
+            id="btnNextCompetency"
+            type="button"
+            title="Compétence suivante"
+            class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition"
+          >
+            &rsaquo;
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Liste en 1 colonne (étudiants, compétences ou sous-groupes) -->
+    <div id="evaluationItemsList" class="space-y-2.5 pb-10"></div>
+  </main>
+
+  <!-- ==================== MODALE 1 : ASSISTANT NOUVELLE ÉVALUATION ==================== -->
+  <div id="wizardModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <!-- En-tête modale -->
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <span id="wizardStepBadge" class="text-[11px] font-bold uppercase tracking-wider text-teal-600">Étape 1 / 2</span>
+          <h2 id="wizardTitle" class="text-lg font-extrabold text-slate-900">Nouvelle évaluation de TP</h2>
+        </div>
+        <button id="btnCloseWizard" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+          &times;
+        </button>
+      </div>
+
+      <!-- Corps Étape 1 : Choix du mode, titre et import fichier -->
+      <div id="wizardStep1" class="p-5 overflow-y-auto space-y-5">
+        <!-- Choix du mode -->
+        <div class="space-y-2">
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">Type d'évaluation</label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              id="btnWizModeIndiv"
+              type="button"
+              class="p-3.5 rounded-2xl border-2 border-teal-600 bg-teal-50/60 text-left transition"
+            >
+              <div class="font-bold text-sm text-slate-900 flex items-center justify-between">
+                <span>Évaluation individuelle</span>
+                <span class="w-2.5 h-2.5 rounded-full bg-teal-600"></span>
+              </div>
+              <p class="text-xs text-slate-600 mt-1">Chaque étudiant est évalué séparément sur l'ensemble des compétences.</p>
+            </button>
+
+            <button
+              id="btnWizModeSubgroup"
+              type="button"
+              class="p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-slate-300 text-left transition"
+            >
+              <div class="font-bold text-sm text-slate-900 flex items-center justify-between">
+                <span>Par sous-groupes</span>
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+              </div>
+              <p class="text-xs text-slate-600 mt-1">2 à 5 étudiants évalués simultanément (part collective + part individuelle).</p>
+            </button>
+          </div>
+        </div>
+
+        <!-- Titre de l'évaluation -->
+        <div class="space-y-1.5">
+          <label for="wizTitleInput" class="block text-xs font-bold uppercase tracking-wider text-slate-500">
+            Titre de l'évaluation
+          </label>
+          <input
+            id="wizTitleInput"
+            type="text"
+            placeholder="Ex : TP3 Chimie Analytique — BUT1 (nom du fichier par défaut)"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+        </div>
+
+        <!-- Zone d'import tableur -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">Fichier tableur (.xlsx, .xls, .csv)</label>
+            <button
+              id="btnDownloadTemplate"
+              type="button"
+              class="text-xs font-bold text-teal-700 hover:text-teal-800 underline underline-offset-2"
+            >
+              Télécharger un modèle .xlsx
+            </button>
+          </div>
+
+          <label class="block border-2 border-dashed border-slate-300 hover:border-teal-500 bg-slate-50/70 hover:bg-teal-50/30 rounded-2xl p-6 text-center cursor-pointer transition">
+            <svg class="w-8 h-8 text-teal-600 mx-auto mb-2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+            </svg>
+            <span class="block text-sm font-bold text-slate-800">Choisir un fichier tableur</span>
+            <span id="wizTemplateHint" class="block text-xs text-slate-500 mt-1">
+              Colonnes attendues : Groupe | Numéro d'étudiant | Nom | Compétence 1 | Compétence 2...
+            </span>
+            <input id="wizFileInput" type="file" accept=".xlsx,.xls,.csv,.txt" class="hidden" />
+          </label>
+        </div>
+
+        <div id="wizParseFeedback" class="hidden rounded-2xl p-3.5 text-xs font-medium"></div>
+      </div>
+
+      <!-- Corps Étape 2 : Paramétrage des coefficients, périmètres et échelle -->
+      <div id="wizardStep2" class="hidden p-5 overflow-y-auto space-y-5 bg-slate-50/60">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-slate-900">Compétences &amp; Coefficients</h3>
+              <p class="text-xs text-slate-500">Ajustez les coefficients (et la répartition Collectif / Individuel si applicable).</p>
+            </div>
+            <span id="wizSplitSummary" class="hidden text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+              Collectif 50% • Individuel 50%
+            </span>
+          </div>
+
+          <div id="wizCompetenciesList" class="space-y-2"></div>
+        </div>
+
+        <!-- Niveaux d'évaluation figés & Note maximale -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-extrabold text-slate-900">Niveaux d'évaluation &amp; Note maximale</h3>
+            <div class="flex items-center gap-1.5">
+              <label for="wizMaxScore" class="text-xs font-bold text-slate-600">Note sur</label>
+              <input
+                id="wizMaxScore"
+                type="number"
+                min="1"
+                step="1"
+                value="20"
+                class="w-16 h-9 text-center rounded-xl border border-slate-200 font-extrabold text-sm text-slate-900"
+              />
+            </div>
+          </div>
+          <ul class="space-y-1.5 text-xs text-slate-700 pt-1">
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-A border font-extrabold flex items-center justify-center shrink-0">A</span>
+              <span><strong>Très bonne maîtrise</strong> de la compétence</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-B border font-extrabold flex items-center justify-center shrink-0">B</span>
+              <span><strong>Bonne maîtrise</strong> de la compétence</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-C border font-extrabold flex items-center justify-center shrink-0">C</span>
+              <span>Compétence <strong>en cours d'acquisition</strong></span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-D border font-extrabold flex items-center justify-center shrink-0">D</span>
+              <span><strong>Maîtrise insuffisante</strong> de la compétence</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-E border font-extrabold flex items-center justify-center shrink-0">E</span>
+              <span>Compétence <strong>non traitée ou aucune maîtrise</strong> de la compétence</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Pied de modale Assistant -->
+      <div class="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-between gap-2">
+        <button
+          id="btnWizBack"
+          type="button"
+          class="hidden px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 transition"
+        >
+          &larr; Retour
+        </button>
+        <div class="ml-auto flex items-center gap-2">
+          <button
+            id="btnWizCreate"
+            type="button"
+            class="hidden px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-xs transition"
+          >
+            Démarrer l'évaluation
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 2 : ÉVALUATION D'UN ÉTUDIANT (MODE INDIVIDUEL) ==================== -->
+  <div id="studentModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[94vh] flex flex-col overflow-hidden">
+      <!-- En-tête fiche étudiant -->
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 text-xs font-semibold text-slate-500">
+            <span id="stuModalGroup" class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold">Groupe</span>
+            <span id="stuModalNumber">N° —</span>
+          </div>
+          <h2 id="stuModalName" class="text-lg sm:text-xl font-extrabold text-slate-900 truncate mt-0.5">Nom Étudiant</h2>
+        </div>
+
+        <div class="flex items-center gap-2.5 shrink-0">
+          <div class="text-right">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Note finale</div>
+            <div id="stuModalScore" class="text-lg sm:text-xl font-extrabold text-teal-700">—</div>
+          </div>
+          <button id="btnCloseStudentModal" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+            &times;
+          </button>
+        </div>
+      </div>
+
+      <!-- Liste des compétences & Bonus/Malus & Remarque -->
+      <div class="p-4 sm:p-5 overflow-y-auto space-y-4 bg-slate-50/70 flex-1">
+        <div id="stuModalCompetencies" class="space-y-2.5"></div>
+
+        <!-- Bonus / Malus individuel -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <span class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Bonus / Malus (points)</span>
+              <p class="text-[11px] text-slate-500">Ajoutez (+) ou retirez (−) des points sur la note finale.</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="btnStuMalusMinus" type="button" class="w-9 h-9 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold text-base">−</button>
+              <input
+                id="stuModalMalusInput"
+                type="number"
+                step="0.5"
+                value="0"
+                class="w-16 h-9 text-center rounded-xl border border-slate-200 font-extrabold text-sm text-slate-900"
+              />
+              <button id="btnStuMalusPlus" type="button" class="w-9 h-9 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-extrabold text-base">+</button>
+            </div>
+          </div>
+          <input
+            id="stuModalMalusComment"
+            type="text"
+            placeholder="Motif du bonus ou malus (optionnel)..."
+            class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+        </div>
+
+        <!-- Remarque générale -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-1.5">
+          <label for="stuModalNote" class="block text-xs font-extrabold uppercase tracking-wider text-slate-700">Remarque (optionnelle)</label>
+          <textarea
+            id="stuModalNote"
+            rows="2"
+            placeholder="Commentaire sur le travail de l'étudiant..."
+            class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          ></textarea>
+        </div>
+      </div>
+
+      <!-- Navigation Précédent / Suivant -->
+      <div class="px-4 py-3 border-t border-slate-200 bg-white flex items-center justify-between gap-2">
+        <button
+          id="btnPrevStudent"
+          type="button"
+          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 transition flex items-center gap-1.5"
+        >
+          &larr; Précédent
+        </button>
+        <span id="stuModalPosition" class="text-xs font-semibold text-slate-500">1 / 1</span>
+        <button
+          id="btnNextStudent"
+          type="button"
+          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white transition flex items-center gap-1.5"
+        >
+          Suivant &rarr;
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 3 : ÉVALUATION D'UN SOUS-GROUPE ==================== -->
+  <div id="subgroupModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-3xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[95vh] flex flex-col overflow-hidden">
+      <!-- En-tête sous-groupe -->
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <span id="sgModalGroupBadge" class="text-xs font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">Groupe</span>
+            <span id="sgModalCountBadge" class="text-xs font-semibold text-slate-500">3 étudiants</span>
+          </div>
+          <h2 id="sgModalTitle" class="text-lg sm:text-xl font-extrabold text-slate-900 mt-0.5">Sous-groupe</h2>
+        </div>
+        <button id="btnCloseSubgroupModal" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+          &times;
+        </button>
+      </div>
+
+      <!-- Bandeau récapitulatif des étudiants du sous-groupe -->
+      <div id="sgModalMembersBar" class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap gap-2"></div>
+
+      <!-- Corps défilant : Partie Collective + Partie Individuelle -->
+      <div class="p-4 sm:p-5 overflow-y-auto space-y-5 bg-slate-50/60 flex-1">
+        <!-- PARTIE COLLECTIVE -->
+        <section class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
+              Partie collective (commune au sous-groupe)
+            </h3>
+          </div>
+
+          <div id="sgModalCollectiveList" class="space-y-2"></div>
+
+          <!-- Bonus / Malus collectif -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-700">Bonus / Malus collectif (points)</span>
+              <div class="flex items-center gap-1.5">
+                <button id="btnSgColMalusMinus" type="button" class="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold">−</button>
+                <input
+                  id="sgColMalusInput"
+                  type="number"
+                  step="0.5"
+                  value="0"
+                  class="w-16 h-8 text-center rounded-lg border border-slate-200 font-extrabold text-sm text-slate-900"
+                />
+                <button id="btnSgColMalusPlus" type="button" class="w-8 h-8 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-extrabold">+</button>
+              </div>
+            </div>
+            <input
+              id="sgColMalusComment"
+              type="text"
+              placeholder="Motif du bonus/malus collectif (optionnel)..."
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <!-- Remarque collective -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-1.5">
+            <label for="sgModalNote" class="block text-xs font-bold text-slate-700">Remarque collective (optionnelle)</label>
+            <textarea
+              id="sgModalNote"
+              rows="2"
+              placeholder="Observation commune au sous-groupe..."
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            ></textarea>
+          </div>
+        </section>
+
+        <!-- PARTIE INDIVIDUELLE -->
+        <section class="space-y-3 pt-2 border-t border-slate-200">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-teal-700 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-teal-600"></span>
+              Partie individuelle
+            </h3>
+            <button
+              id="btnToggleSgReorder"
+              type="button"
+              class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 transition flex items-center gap-1"
+            >
+              <svg class="w-3.5 h-3.5 text-teal-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 7.5L7.5 3m0 0L12 7.5M7.5 3v13.5m13.5 0L16.5 21m0 0L12 16.5m4.5 4.5V7.5" />
+              </svg>
+              Ordre des étudiants
+            </button>
+          </div>
+
+          <!-- Panneau de réorganisation de l'ordre des étudiants -->
+          <div id="sgReorderPanel" class="hidden bg-amber-50/80 border border-amber-200 rounded-2xl p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-amber-900">Réorganiser l'ordre d'affichage des étudiants :</span>
+              <button id="btnCloseSgReorder" type="button" class="text-xs font-bold text-amber-800 underline">Terminer</button>
+            </div>
+            <div id="sgReorderList" class="space-y-1.5"></div>
+          </div>
+
+          <!-- Grille des compétences individuelles -->
+          <div id="sgModalIndividualList" class="space-y-3"></div>
+
+          <!-- Remarques individuelles (placées avant les bonus/malus individuels) -->
+          <div id="sgModalIndivNotesWrap" class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+            <h4 class="text-xs font-bold text-slate-700">Remarques individuelles (optionnelles)</h4>
+            <div id="sgModalIndivNotesList" class="space-y-2"></div>
+          </div>
+
+          <!-- Bonus / Malus individuels -->
+          <div id="sgModalIndivMalusWrap" class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+            <h4 class="text-xs font-bold text-slate-700">Bonus / Malus individuels (points)</h4>
+            <div id="sgModalIndivMalusList" class="space-y-2.5"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Pied navigation sous-groupes -->
+      <div class="px-4 py-3 border-t border-slate-200 bg-white flex items-center justify-between gap-2">
+        <button
+          id="btnPrevSubgroup"
+          type="button"
+          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 transition"
+        >
+          &larr; Précédent
+        </button>
+        <span id="sgModalPosition" class="text-xs font-semibold text-slate-500">1 / 1</span>
+        <button
+          id="btnNextSubgroup"
+          type="button"
+          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white transition"
+        >
+          Suivant &rarr;
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 4 : PARAMÈTRES (COEFFS & NIVEAUX) ==================== -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="text-lg font-extrabold text-slate-900">Paramètres de l'évaluation</h2>
+        <button id="btnCloseSettings" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+          &times;
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-5 bg-slate-50/60 flex-1">
+        <!-- Titre -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+          <label for="setTitleInput" class="block text-xs font-bold uppercase tracking-wider text-slate-500">Titre de l'évaluation</label>
+          <input
+            id="setTitleInput"
+            type="text"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+        </div>
+
+        <!-- Compétences & Coefficients -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-slate-900">Compétences &amp; Coefficients</h3>
+              <p class="text-xs text-slate-500">Modifiez l'intitulé, le coefficient ou ajoutez de nouvelles compétences.</p>
+            </div>
+            <span id="setSplitSummary" class="hidden text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+              Collectif 50% • Individuel 50%
+            </span>
+          </div>
+          <div id="setCompetenciesList" class="space-y-2"></div>
+          <button
+            id="btnAddSettingCompetency"
+            type="button"
+            class="w-full py-2.5 px-3 rounded-xl border-2 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/40 hover:bg-teal-50 text-teal-800 text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+            </svg>
+            Ajouter une compétence
+          </button>
+        </div>
+
+        <!-- Niveaux d'évaluation figés & Note maximale -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-extrabold text-slate-900">Niveaux d'évaluation &amp; Note maximale</h3>
+            <div class="flex items-center gap-1.5">
+              <label for="setMaxScore" class="text-xs font-bold text-slate-600">Note sur</label>
+              <input id="setMaxScore" type="number" min="1" step="1" class="w-16 h-9 text-center rounded-xl border border-slate-200 font-extrabold text-sm" />
+            </div>
+          </div>
+          <ul class="space-y-1.5 text-xs text-slate-700 pt-1">
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-A border font-extrabold flex items-center justify-center shrink-0">A</span>
+              <span><strong>Très bonne maîtrise</strong> de la compétence</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-B border font-extrabold flex items-center justify-center shrink-0">B</span>
+              <span><strong>Bonne maîtrise</strong> de la compétence</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-C border font-extrabold flex items-center justify-center shrink-0">C</span>
+              <span>Compétence <strong>en cours d'acquisition</strong></span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-D border font-extrabold flex items-center justify-center shrink-0">D</span>
+              <span><strong>Maîtrise insuffisante</strong> de la compétence</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg grade-E border font-extrabold flex items-center justify-center shrink-0">E</span>
+              <span>Compétence <strong>non traitée ou aucune maîtrise</strong> de la compétence</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="bg-white px-5 py-3.5 border-t border-slate-200 flex justify-end gap-2">
+        <button id="btnCancelSettings" type="button" class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100">
+          Annuler
+        </button>
+        <button id="btnSaveSettings" type="button" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-xs">
+          Enregistrer
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 5 : BILAN DES COMPÉTENCES ==================== -->
+  <div id="bilanModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-extrabold text-slate-900">Bilan par compétence</h2>
+          <p id="bilanSubtitle" class="text-xs text-slate-500">Répartition des niveaux A, B, C, D, E</p>
+        </div>
+        <button id="btnCloseBilan" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+          &times;
+        </button>
+      </div>
+
+      <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <label for="bilanGroupFilter" class="text-xs font-bold text-slate-600">Groupe :</label>
+          <select id="bilanGroupFilter" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800"></select>
+        </div>
+        <div class="flex items-center gap-2 text-[11px] font-bold">
+          <span class="px-2 py-0.5 rounded bg-emerald-600 text-white">A</span>
+          <span class="px-2 py-0.5 rounded bg-green-600 text-white">B</span>
+          <span class="px-2 py-0.5 rounded bg-amber-500 text-white">C</span>
+          <span class="px-2 py-0.5 rounded bg-orange-600 text-white">D</span>
+          <span class="px-2 py-0.5 rounded bg-rose-600 text-white">E</span>
+        </div>
+      </div>
+
+      <div id="bilanContent" class="p-5 overflow-y-auto space-y-3 bg-slate-50/50 flex-1"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 6 : EXPORTER (EXCEL, CSV, PDF) ==================== -->
+  <div id="exportModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="text-lg font-extrabold text-slate-900">Exporter les résultats</h2>
+        <button id="btnCloseExport" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+          &times;
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 bg-slate-50/60">
+        <!-- Résumé -->
+        <div id="exportSummaryBox" class="bg-white rounded-2xl border border-slate-200 p-4 text-xs sm:text-sm text-slate-700 space-y-1"></div>
+
+        <!-- Export Tableur -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div>
+            <h3 class="text-sm font-extrabold text-slate-900">Fichier tableur (notes &amp; bilan)</h3>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Contient les lettres par compétence, les bonus/malus, les remarques, la note finale et un 2<sup>e</sup> onglet <strong>Barème &amp; Bilan</strong>.
+            </p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              id="btnExportXlsx"
+              type="button"
+              class="px-4 py-3 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition flex items-center justify-center gap-2"
+            >
+              Télécharger Excel (.xlsx)
+            </button>
+            <button
+              id="btnExportCsv"
+              type="button"
+              class="px-4 py-3 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 hover:bg-slate-900 text-white transition flex items-center justify-center gap-2"
+            >
+              Télécharger CSV (.csv)
+            </button>
+          </div>
+        </div>
+
+        <!-- Export Fiches Individuelles PDF -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div>
+            <h3 class="text-sm font-extrabold text-slate-900">Fiches individuelles (PDF)</h3>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Génère un document PDF avec <strong>une page par étudiant</strong> récapitulant ses compétences, bonus/malus, remarques et note finale.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="pdfGroupFilterSelect" class="block text-[11px] font-bold text-slate-600 mb-1">Groupe à exporter</label>
+              <select id="pdfGroupFilterSelect" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"></select>
+            </div>
+            <div>
+              <label for="pdfIdentityModeSelect" class="block text-[11px] font-bold text-slate-600 mb-1">Identifiant affiché sur la fiche</label>
+              <select id="pdfIdentityModeSelect" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800">
+                <option value="name">Nom de l'étudiant</option>
+                <option value="number">Numéro d'étudiant uniquement</option>
+                <option value="both">Nom et numéro d'étudiant</option>
+              </select>
+            </div>
+          </div>
+
+          <button
+            id="btnExportPdf"
+            type="button"
+            class="w-full px-4 py-3 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition flex items-center justify-center gap-2"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+            </svg>
+            Générer les fiches PDF (1 page / étudiant)
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 7 : INFORMATIONS & GUIDE ==================== -->
+  <div id="infoModal" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="text-lg font-extrabold text-slate-900">Mode d'emploi d'ÉvalTP</h2>
+        <button id="btnCloseInfo" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold">
+          &times;
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 bg-slate-50/60 text-sm text-slate-700">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+          <h3 class="font-extrabold text-slate-900">1. Confidentialité &amp; Stockage local</h3>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            ÉvalTP fonctionne entièrement dans votre navigateur sans serveur externe : aucune donnée d'étudiant n'est envoyée sur Internet. Vos évaluations sont enregistrées automatiquement dans le cache local de cet appareil. Pensez à exporter régulièrement une sauvegarde <strong>.json</strong> pour sécuriser vos données ou changer d'appareil.
+          </p>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+          <h3 class="font-extrabold text-slate-900">2. Préparer votre fichier tableur (.xlsx ou .csv)</h3>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            Votre fichier doit contenir les colonnes : <strong>Groupe de TP</strong>, (optionnellement <strong>Sous-groupe</strong> pour les TP en équipe), <strong>Numéro d'étudiant</strong>, <strong>Nom</strong>, puis une colonne par <strong>Compétence</strong>. Des modèles prêts à l'emploi sont téléchargeables lors de la création d'une évaluation.
+          </p>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+          <h3 class="font-extrabold text-slate-900">3. Régler les paramètres de votre évaluation</h3>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            Ajuster le poids de chaque compétence.<br>Pour les évaluations <strong>en équipe</strong>, il est possible de préciser si l'évaluation de la compétence est <strong>collective ou individuelle</strong>.<br> Il est possible d'éditer (ajouter, modifier, supprimer) des compétences. 
+          </p>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+          <h3 class="font-extrabold text-slate-900">4. Évaluer en direct sur tablette ou smartphone ou PC</h3>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            Attribuez une lettre de <strong>A à E</strong> pour chaque compétence selon l'échelle suivante :
+          </p>
+          <ul class="space-y-1 text-xs text-slate-700 pl-1">
+            <li><strong class="text-emerald-700">A</strong> : Très bonne maîtrise de la compétence</li>
+            <li><strong class="text-green-700">B</strong> : Bonne maîtrise de la compétence</li>
+            <li><strong class="text-amber-700">C</strong> : Compétence en cours d'acquisition</li>
+            <li><strong class="text-orange-700">D</strong> : Maîtrise insuffisante de la compétence</li>
+            <li><strong class="text-rose-700">E</strong> : Compétence non traitée ou aucune maîtrise de la compétence</li>
+          </ul>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed pt-1">
+            La correspondance de chaque lettre avec un nombre est : (A = 4; B = 3;  C = 2; D = 1; E = 0)<br>
+            La note finale (arrondie à <strong>0,5 point</strong>) s'affiche automatiquement dès que 100 % des compétences de l'étudiant sont évaluées. Vous pouvez ajouter un <strong>Bonus / Malus</strong> (en points) et des remarques à tout moment.
+          </p>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+          <h3 class="font-extrabold text-slate-900">5. Bilan &amp; Exports</h3>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            Consultez à tout moment la fenêtre <strong>Bilan</strong> pour visualiser les pourcentages de réussite par compétence, puis exportez un fichier <strong>Excel (.xlsx)</strong> complet (2 onglets) ou des <strong>fiches individuelles PDF</strong> (1 page par étudiant, nominatives ou anonymisées par numéro).
+          </p>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-slate-200 bg-white flex justify-end">
+        <button id="btnCloseInfoBottom" type="button" class="px-5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white">
+          J'ai compris
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 8 : CONFIRMATION PERSONNALISÉE ==================== -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-xl border border-slate-200 p-5 space-y-4">
+      <h3 id="confirmTitle" class="text-base font-extrabold text-slate-900">Confirmation</h3>
+      <p id="confirmMessage" class="text-sm text-slate-600"></p>
+      <div class="flex justify-end gap-2 pt-1">
+        <button id="btnConfirmCancel" type="button" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100">
+          Annuler
+        </button>
+        <button id="btnConfirmOk" type="button" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white">
+          Confirmer
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SCRIPT APPLICATIF ==================== -->
+  <script>
+    (() => {
+      'use strict';
+
+      const STORAGE_KEY = 'evaltp_state_v3';
+      const GRADES = ['A', 'B', 'C', 'D', 'E'];
+      const FIXED_SCALE = { A: 4, B: 3, C: 2, D: 1, E: 0 };
+
+      // État global de l'application
+      let state = {
+        evaluations: [],
+        activeEvalId: null,
+        selectedGroup: '__ALL__',
+        searchQuery: '',
+        indivDisplayMode: 'student', // 'student' | 'competency'
+        selectedCompetencyIdx: 0,
+      };
+
+      // État temporaire de l'assistant de création
+      let wizardDraft = {
+        mode: 'individual', // 'individual' | 'subgroup'
+        competencies: [],
+        students: [],
+        rawFileName: '',
+      };
+
+      // État temporaire des paramètres en cours d'édition
+      let settingsDraft = null;
+
+      // Index / identifiant courant dans les modales
+      let currentStudentId = null;
+      let currentSubgroupKey = null;
+      let confirmCallback = null;
+
+      // Raccourci sélecteur DOM
+      const $ = (id) => document.getElementById(id);
+
+      const el = {
+        btnGoHome: $('btnGoHome'),
+        saveIndicator: $('saveIndicator'),
+        headerEvalSwitcherWrap: $('headerEvalSwitcherWrap'),
+        headerEvalSelect: $('headerEvalSelect'),
+        btnHeaderHome: $('btnHeaderHome'),
+        btnNewEvalTop: $('btnNewEvalTop'),
+        toastContainer: $('toastContainer'),
+
+        // Dashboard
+        dashboardView: $('dashboardView'),
+        btnOpenInfo: $('btnOpenInfo'),
+        btnLoadDemo: $('btnLoadDemo'),
+        emptyDashboardBox: $('emptyDashboardBox'),
+        btnEmptyNewEval: $('btnEmptyNewEval'),
+        evaluationsGrid: $('evaluationsGrid'),
+        btnBackupJson: $('btnBackupJson'),
+        inputRestoreJson: $('inputRestoreJson'),
+
+        // Evaluation View
+        evaluationView: $('evaluationView'),
+        evalModeBadge: $('evalModeBadge'),
+        evalScopeSplitBadge: $('evalScopeSplitBadge'),
+        evalTitleHeading: $('evalTitleHeading'),
+        evalStatsLine: $('evalStatsLine'),
+        btnOpenBilan: $('btnOpenBilan'),
+        btnOpenSettings: $('btnOpenSettings'),
+        btnOpenExport: $('btnOpenExport'),
+        evalProgressBar: $('evalProgressBar'),
+        groupFilterSelect: $('groupFilterSelect'),
+        searchStudentInput: $('searchStudentInput'),
+        indivViewToggleWrap: $('indivViewToggleWrap'),
+        btnModeByStudent: $('btnModeByStudent'),
+        btnModeByCompetency: $('btnModeByCompetency'),
+        competencySelectorBar: $('competencySelectorBar'),
+        btnPrevCompetency: $('btnPrevCompetency'),
+        activeCompetencySelect: $('activeCompetencySelect'),
+        btnNextCompetency: $('btnNextCompetency'),
+        evaluationItemsList: $('evaluationItemsList'),
+
+        // Wizard Modal
+        wizardModal: $('wizardModal'),
+        wizardStepBadge: $('wizardStepBadge'),
+        wizardTitle: $('wizardTitle'),
+        btnCloseWizard: $('btnCloseWizard'),
+        wizardStep1: $('wizardStep1'),
+        btnWizModeIndiv: $('btnWizModeIndiv'),
+        btnWizModeSubgroup: $('btnWizModeSubgroup'),
+        wizTitleInput: $('wizTitleInput'),
+        btnDownloadTemplate: $('btnDownloadTemplate'),
+        wizTemplateHint: $('wizTemplateHint'),
+        wizFileInput: $('wizFileInput'),
+        wizParseFeedback: $('wizParseFeedback'),
+        wizardStep2: $('wizardStep2'),
+        wizSplitSummary: $('wizSplitSummary'),
+        wizCompetenciesList: $('wizCompetenciesList'),
+        wizMaxScore: $('wizMaxScore'),
+        btnWizBack: $('btnWizBack'),
+        btnWizCreate: $('btnWizCreate'),
+
+        // Student Modal
+        studentModal: $('studentModal'),
+        stuModalGroup: $('stuModalGroup'),
+        stuModalNumber: $('stuModalNumber'),
+        stuModalName: $('stuModalName'),
+        stuModalScore: $('stuModalScore'),
+        btnCloseStudentModal: $('btnCloseStudentModal'),
+        stuModalCompetencies: $('stuModalCompetencies'),
+        btnStuMalusMinus: $('btnStuMalusMinus'),
+        stuModalMalusInput: $('stuModalMalusInput'),
+        btnStuMalusPlus: $('btnStuMalusPlus'),
+        stuModalMalusComment: $('stuModalMalusComment'),
+        stuModalNote: $('stuModalNote'),
+        btnPrevStudent: $('btnPrevStudent'),
+        stuModalPosition: $('stuModalPosition'),
+        btnNextStudent: $('btnNextStudent'),
+
+        // Subgroup Modal
+        subgroupModal: $('subgroupModal'),
+        sgModalGroupBadge: $('sgModalGroupBadge'),
+        sgModalCountBadge: $('sgModalCountBadge'),
+        sgModalTitle: $('sgModalTitle'),
+        btnCloseSubgroupModal: $('btnCloseSubgroupModal'),
+        sgModalMembersBar: $('sgModalMembersBar'),
+        sgModalCollectiveList: $('sgModalCollectiveList'),
+        btnSgColMalusMinus: $('btnSgColMalusMinus'),
+        sgColMalusInput: $('sgColMalusInput'),
+        btnSgColMalusPlus: $('btnSgColMalusPlus'),
+        sgColMalusComment: $('sgColMalusComment'),
+        sgModalNote: $('sgModalNote'),
+        btnToggleSgReorder: $('btnToggleSgReorder'),
+        sgReorderPanel: $('sgReorderPanel'),
+        btnCloseSgReorder: $('btnCloseSgReorder'),
+        sgReorderList: $('sgReorderList'),
+        sgModalIndividualList: $('sgModalIndividualList'),
+        sgModalIndivNotesWrap: $('sgModalIndivNotesWrap'),
+        sgModalIndivNotesList: $('sgModalIndivNotesList'),
+        sgModalIndivMalusWrap: $('sgModalIndivMalusWrap'),
+        sgModalIndivMalusList: $('sgModalIndivMalusList'),
+        btnPrevSubgroup: $('btnPrevSubgroup'),
+        sgModalPosition: $('sgModalPosition'),
+        btnNextSubgroup: $('btnNextSubgroup'),
+
+        // Settings Modal
+        settingsModal: $('settingsModal'),
+        btnCloseSettings: $('btnCloseSettings'),
+        setTitleInput: $('setTitleInput'),
+        setSplitSummary: $('setSplitSummary'),
+        setCompetenciesList: $('setCompetenciesList'),
+        btnAddSettingCompetency: $('btnAddSettingCompetency'),
+        setMaxScore: $('setMaxScore'),
+        btnCancelSettings: $('btnCancelSettings'),
+        btnSaveSettings: $('btnSaveSettings'),
+
+        // Bilan Modal
+        bilanModal: $('bilanModal'),
+        bilanSubtitle: $('bilanSubtitle'),
+        btnCloseBilan: $('btnCloseBilan'),
+        bilanGroupFilter: $('bilanGroupFilter'),
+        bilanContent: $('bilanContent'),
+
+        // Export Modal
+        exportModal: $('exportModal'),
+        btnCloseExport: $('btnCloseExport'),
+        exportSummaryBox: $('exportSummaryBox'),
+        btnExportXlsx: $('btnExportXlsx'),
+        btnExportCsv: $('btnExportCsv'),
+        pdfGroupFilterSelect: $('pdfGroupFilterSelect'),
+        pdfIdentityModeSelect: $('pdfIdentityModeSelect'),
+        btnExportPdf: $('btnExportPdf'),
+
+        // Info Modal
+        infoModal: $('infoModal'),
+        btnCloseInfo: $('btnCloseInfo'),
+        btnCloseInfoBottom: $('btnCloseInfoBottom'),
+
+        // Confirm Modal
+        confirmModal: $('confirmModal'),
+        confirmTitle: $('confirmTitle'),
+        confirmMessage: $('confirmMessage'),
+        btnConfirmCancel: $('btnConfirmCancel'),
+        btnConfirmOk: $('btnConfirmOk'),
+      };
+
+      // ==================== UTILITAIRES ====================
+
+      function generateId(prefix = 'id') {
+        return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#039;');
+      }
+
+      function normalizeHeader(str) {
+        return String(str || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim();
+      }
+
+      function showToast(message, type = 'info') {
+        const colors = {
+          success: 'bg-emerald-900 text-white border-emerald-700',
+          error: 'bg-rose-900 text-white border-rose-700',
+          info: 'bg-slate-900 text-white border-slate-700',
+        };
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-lg text-xs sm:text-sm font-semibold transition-all duration-300 ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        el.toastContainer.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(6px)';
+          setTimeout(() => toast.remove(), 280);
+        }, 3200);
+      }
+
+      function openConfirm(title, message, onOk, okLabel = 'Supprimer') {
+        el.confirmTitle.textContent = title;
+        el.confirmMessage.textContent = message;
+        el.btnConfirmOk.textContent = okLabel;
+        confirmCallback = onOk;
+        el.confirmModal.classList.remove('hidden');
+      }
+
+      function closeConfirm() {
+        el.confirmModal.classList.add('hidden');
+        confirmCallback = null;
+      }
+
+      function formatDateFr(iso) {
+        if (!iso) return '';
+        try {
+          return new Date(iso).toLocaleDateString('fr-FR', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+        } catch {
+          return '';
+        }
+      }
+
+      function formatScoreFr(val) {
+        if (val === null || val === undefined || Number.isNaN(val)) return '—';
+        return Number(val).toFixed(1).replace(/\.0$/, '').replace('.', ',');
+      }
+
+      function formatSignedPointsFr(val) {
+        const n = Number(val) || 0;
+        if (n === 0) return '0';
+        const formatted = Math.abs(n).toFixed(1).replace(/\.0$/, '').replace('.', ',');
+        return n > 0 ? `+${formatted}` : `−${formatted}`;
+      }
+
+      function roundToHalf(val) {
+        return Math.round(val * 2) / 2;
+      }
+
+      function sanitizeFilename(name) {
+        return String(name || 'evaluation_tp')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-zA-Z0-9_-]+/g, '_')
+          .replace(/^_+|_+$/g, '') || 'evaluation_tp';
+      }
+
+      function pdfSafeText(str) {
+        return String(str ?? '')
+          .replace(/\u2019/g, "'")
+          .replace(/\u2018/g, "'")
+          .replace(/\u201c|\u201d/g, '"')
+          .replace(/\u2013|\u2014|\u2212/g, '-')
+          .replace(/\u2026/g, '...')
+          .replace(/\u00a0/g, ' ');
+      }
+
+      // ==================== PERSISTANCE LOCALSTORAGE ====================
+
+      function normalizeEvaluation(raw) {
+        const ev = raw || {};
+        const mode = ev.mode === 'subgroup' ? 'subgroup' : 'individual';
+        const competencies = Array.isArray(ev.competencies)
+          ? ev.competencies.map((c, idx) => ({
+              id: c.id || generateId('comp'),
+              name: String(c.name || `Compétence ${idx + 1}`),
+              coef: Number(c.coef) > 0 ? Number(c.coef) : 1,
+              scope: mode === 'subgroup' && c.scope === 'collective' ? 'collective' : 'individual',
+            }))
+          : [];
+
+        const students = Array.isArray(ev.students)
+          ? ev.students.map((s) => ({
+              id: s.id || generateId('stu'),
+              group: String(s.group || 'Groupe principal').trim() || 'Groupe principal',
+              subgroup: String(s.subgroup || '').trim(),
+              studentNumber: String(s.studentNumber || '').trim(),
+              name: String(s.name || 'Étudiant sans nom').trim(),
+              grades: s.grades && typeof s.grades === 'object' ? { ...s.grades } : {},
+              note: String(s.note || ''),
+              malus: Number(s.malus) || 0,
+              malusComment: String(s.malusComment || ''),
+            }))
+          : [];
+
+        const subgroupMalus = {};
+        if (ev.subgroupMalus && typeof ev.subgroupMalus === 'object') {
+          Object.keys(ev.subgroupMalus).forEach((k) => {
+            const entry = ev.subgroupMalus[k] || {};
+            subgroupMalus[k] = {
+              points: Number(entry.points) || 0,
+              comment: String(entry.comment || ''),
+            };
+          });
+        }
+
+        return {
+          id: ev.id || generateId('eval'),
+          title: String(ev.title || 'Évaluation TP'),
+          mode,
+          updatedAt: ev.updatedAt || new Date().toISOString(),
+          competencies,
+          students,
+          subgroupNotes: ev.subgroupNotes && typeof ev.subgroupNotes === 'object' ? { ...ev.subgroupNotes } : {},
+          subgroupMalus,
+          settings: {
+            maxScore: Number(ev.settings?.maxScore) > 0 ? Number(ev.settings.maxScore) : 20,
+            scale: { ...FIXED_SCALE },
+          },
+        };
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({
+              evaluations: state.evaluations,
+              activeEvalId: state.activeEvalId,
+            })
+          );
+          if (el.saveIndicator) {
+            el.saveIndicator.classList.remove('opacity-40');
+            setTimeout(() => el.saveIndicator.classList.add('opacity-40'), 700);
+          }
+        } catch (err) {
+          console.error('Erreur sauvegarde localStorage :', err);
+          showToast('Impossible de sauvegarder dans le cache du navigateur.', 'error');
+        }
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed.evaluations)) {
+            state.evaluations = parsed.evaluations.map(normalizeEvaluation);
+          }
+          if (parsed.activeEvalId && state.evaluations.some((e) => e.id === parsed.activeEvalId)) {
+            state.activeEvalId = parsed.activeEvalId;
+          }
+        } catch (err) {
+          console.error('Erreur chargement localStorage :', err);
+        }
+      }
+
+      function getActiveEvaluation() {
+        return state.evaluations.find((e) => e.id === state.activeEvalId) || null;
+      }
+
+      function touchEvaluation(ev) {
+        if (!ev) return;
+        ev.updatedAt = new Date().toISOString();
+        saveState();
+      }
+
+      // ==================== CALCUL DES NOTES & STATISTIQUES ====================
+
+      function getSubgroupKey(stu) {
+        const sg = (stu.subgroup || '').trim();
+        return sg || `Sans_sous_groupe_${stu.group || 'G1'}`;
+      }
+
+      function getScopeSplit(competencies) {
+        const total = competencies.reduce((acc, c) => acc + (Number(c.coef) || 0), 0);
+        if (total <= 0) return { collectivePct: 0, individualPct: 100 };
+        const col = competencies
+          .filter((c) => c.scope === 'collective')
+          .reduce((acc, c) => acc + (Number(c.coef) || 0), 0);
+        const collectivePct = Math.round((col / total) * 100);
+        return {
+          collectivePct,
+          individualPct: 100 - collectivePct,
+        };
+      }
+
+      function isStudentComplete(ev, stu) {
+        if (!ev.competencies.length) return false;
+        return ev.competencies.every((c) => GRADES.includes(stu.grades[c.id]));
+      }
+
+      function countStudentEvaluated(ev, stu) {
+        return ev.competencies.filter((c) => GRADES.includes(stu.grades[c.id])).length;
+      }
+
+      function computeStudentScore(ev, stu) {
+        if (!isStudentComplete(ev, stu)) return null;
+        const maxScore = Number(ev.settings?.maxScore) || 20;
+        const maxGradeVal = 4; // A = 4
+
+        let weightedSum = 0;
+        let coefSum = 0;
+        for (const comp of ev.competencies) {
+          const coef = Number(comp.coef) || 0;
+          if (coef <= 0) continue;
+          const letter = stu.grades[comp.id];
+          const val = FIXED_SCALE[letter] ?? 0;
+          weightedSum += val * coef;
+          coefSum += coef;
+        }
+        if (coefSum <= 0) return null;
+
+        let rawScore = (weightedSum / (coefSum * maxGradeVal)) * maxScore;
+
+        // Application Bonus / Malus
+        const indivAdj = Number(stu.malus) || 0;
+        let colAdj = 0;
+        if (ev.mode === 'subgroup') {
+          const sgKey = getSubgroupKey(stu);
+          colAdj = Number(ev.subgroupMalus?.[sgKey]?.points) || 0;
+        }
+        rawScore = rawScore + indivAdj + colAdj;
+        rawScore = Math.max(0, Math.min(maxScore, rawScore));
+
+        return roundToHalf(rawScore);
+      }
+
+      function computeEvaluationStats(ev) {
+        const total = ev.students.length;
+        let completed = 0;
+        let scoreSum = 0;
+        for (const stu of ev.students) {
+          const sc = computeStudentScore(ev, stu);
+          if (sc !== null) {
+            completed++;
+            scoreSum += sc;
+          }
+        }
+        const avg = completed > 0 ? scoreSum / completed : null;
+        const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
+        return { total, completed, avg, pct };
+      }
+
+      function getFilteredStudents(ev) {
+        const q = state.searchQuery.trim().toLowerCase();
+        return ev.students.filter((stu) => {
+          if (state.selectedGroup !== '__ALL__' && stu.group !== state.selectedGroup) {
+            return false;
+          }
+          if (!q) return true;
+          return (
+            stu.name.toLowerCase().includes(q) ||
+            stu.studentNumber.toLowerCase().includes(q) ||
+            stu.group.toLowerCase().includes(q) ||
+            stu.subgroup.toLowerCase().includes(q)
+          );
+        });
+      }
+
+      function buildSubgroupsList(ev, studentsSubset) {
+        const map = new Map();
+        for (const stu of studentsSubset) {
+          const key = getSubgroupKey(stu);
+          if (!map.has(key)) {
+            map.set(key, {
+              key,
+              label: stu.subgroup || 'Sans sous-groupe',
+              group: stu.group,
+              members: [],
+            });
+          }
+          map.get(key).members.push(stu);
+        }
+        return Array.from(map.values());
+      }
+
+      // ==================== IMPORT TABLEUR (XLSX / CSV) ====================
+
+      function detectColumns(headers) {
+        let groupIdx = -1;
+        let subgroupIdx = -1;
+        let numberIdx = -1;
+        let nameIdx = -1;
+        let firstNameIdx = -1;
+
+        const normHeaders = headers.map(normalizeHeader);
+
+        // 1. Groupe & Sous-groupe
+        normHeaders.forEach((h, i) => {
+          if (!h) return;
+          if (subgroupIdx === -1 && (h.includes('sous groupe') || h.includes('sousgroupe') || h === 'binome' || h === 'trinome' || h === 'equipe' || h === 'subgroup')) {
+            subgroupIdx = i;
+          } else if (groupIdx === -1 && (h === 'groupe' || h === 'groupe tp' || h === 'groupe de tp' || h === 'td' || h === 'tp' || h === 'group')) {
+            groupIdx = i;
+          }
+        });
+
+        // 2. Numéro d'étudiant (avant Nom pour éviter confusion avec "étudiant")
+        normHeaders.forEach((h, i) => {
+          if (i === groupIdx || i === subgroupIdx || !h) return;
+          if (
+            numberIdx === -1 &&
+            (h.includes('numero') ||
+              h.includes('num ') ||
+              h === 'num' ||
+              h === 'n' ||
+              h === 'id' ||
+              h.includes('matricule') ||
+              h.includes('ine') ||
+              h.includes('code etudiant'))
+          ) {
+            numberIdx = i;
+          }
+        });
+
+        // 3. Nom (et éventuel Prénom)
+        normHeaders.forEach((h, i) => {
+          if (i === groupIdx || i === subgroupIdx || i === numberIdx || !h) return;
+          if (nameIdx === -1 && (h === 'nom' || h === 'noms' || h === 'nom complet' || h === 'nom et prenom' || h === 'eleve' || h === 'etudiant' || h === 'name' || h.startsWith('nom '))) {
+            nameIdx = i;
+          } else if (firstNameIdx === -1 && (h === 'prenom' || h === 'prenoms' || h === 'firstname')) {
+            firstNameIdx = i;
+          }
+        });
+
+        // Repli si colonne Nom non trouvée explicitement
+        if (nameIdx === -1) {
+          for (let i = 0; i < headers.length; i++) {
+            if (i !== groupIdx && i !== subgroupIdx && i !== numberIdx && String(headers[i] || '').trim()) {
+              nameIdx = i;
+              break;
+            }
+          }
+        }
+
+        // Colonnes ignorées lors d'un réimport d'un fichier déjà exporté
+        const ignoredPatterns = [
+          'note finale',
+          'note',
+          'remarque',
+          'remarque collective',
+          'remarque individuelle',
+          'bonus',
+          'malus',
+          'motif',
+          'competences evaluees',
+        ];
+
+        const competencyCols = [];
+        headers.forEach((rawH, i) => {
+          if (i === groupIdx || i === subgroupIdx || i === numberIdx || i === nameIdx || i === firstNameIdx) return;
+          const clean = String(rawH || '').trim();
+          if (!clean) return;
+          const norm = normHeaders[i];
+          if (ignoredPatterns.some((pat) => norm === pat || norm.startsWith('bonus malus') || norm.startsWith('motif bonus'))) {
+            return;
+          }
+          competencyCols.push({ index: i, name: clean });
+        });
+
+        return { groupIdx, subgroupIdx, numberIdx, nameIdx, firstNameIdx, competencyCols };
+      }
+
+      function parseRowsIntoDraft(rows, fileName) {
+        if (!Array.isArray(rows) || rows.length < 2) {
+          throw new Error('Le fichier semble vide ou ne contient pas de lignes d’étudiants.');
+        }
+
+        const headers = rows[0].map((cell) => String(cell ?? '').trim());
+        const cols = detectColumns(headers);
+
+        if (cols.nameIdx === -1) {
+          throw new Error('Impossible de détecter la colonne "Nom" dans le fichier.');
+        }
+        if (cols.competencyCols.length === 0) {
+          throw new Error('Aucune colonne de compétence détectée après les colonnes d’identification.');
+        }
+
+        const hasSubgroupCol = cols.subgroupIdx !== -1;
+        const detectedMode = hasSubgroupCol ? 'subgroup' : wizardDraft.mode;
+
+        const competencies = cols.competencyCols.map((c, idx) => ({
+          id: generateId('comp'),
+          name: c.name,
+          coef: 1,
+          scope: detectedMode === 'subgroup' && idx === 0 ? 'collective' : 'individual',
+        }));
+
+        const students = [];
+        for (let r = 1; r < rows.length; r++) {
+          const row = rows[r];
+          if (!Array.isArray(row)) continue;
+
+          const rawName = String(row[cols.nameIdx] ?? '').trim();
+          const rawFirstName = cols.firstNameIdx !== -1 ? String(row[cols.firstNameIdx] ?? '').trim() : '';
+          const fullName = rawFirstName && rawName ? `${rawName.toUpperCase()} ${rawFirstName}` : rawName || rawFirstName;
+          if (!fullName) continue;
+
+          const groupVal = cols.groupIdx !== -1 ? String(row[cols.groupIdx] ?? '').trim() : '';
+          const subgroupVal = cols.subgroupIdx !== -1 ? String(row[cols.subgroupIdx] ?? '').trim() : '';
+          const numberVal = cols.numberIdx !== -1 ? String(row[cols.numberIdx] ?? '').trim() : '';
+
+          const grades = {};
+          cols.competencyCols.forEach((cCol, idx) => {
+            const cellVal = String(row[cCol.index] ?? '').trim().toUpperCase();
+            if (GRADES.includes(cellVal)) {
+              grades[competencies[idx].id] = cellVal;
+            }
+          });
+
+          students.push({
+            id: generateId('stu'),
+            group: groupVal || 'Groupe principal',
+            subgroup: subgroupVal,
+            studentNumber: numberVal,
+            name: fullName,
+            grades,
+            note: '',
+            malus: 0,
+            malusComment: '',
+          });
+        }
+
+        if (students.length === 0) {
+          throw new Error('Aucun étudiant valide trouvé dans le fichier.');
+        }
+
+        wizardDraft.mode = detectedMode;
+        wizardDraft.competencies = competencies;
+        wizardDraft.students = students;
+        wizardDraft.rawFileName = fileName;
+
+        // Proposer le nom du fichier par défaut si le titre est vide
+        if (!el.wizTitleInput.value.trim()) {
+          const baseName = fileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+          el.wizTitleInput.value = baseName || 'Évaluation TP';
+        }
+
+        updateWizardModeButtons();
+        el.wizParseFeedback.className = 'rounded-2xl p-3.5 text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200';
+        el.wizParseFeedback.textContent = `Fichier analysé : ${students.length} étudiant(s) et ${competencies.length} compétence(s) détecté(s).`;
+        el.wizParseFeedback.classList.remove('hidden');
+
+        goToWizardStep2();
+      }
+
+      function handleSpreadsheetFile(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, { type: 'array' });
+            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+            const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+            parseRowsIntoDraft(rows, file.name);
+          } catch (err) {
+            el.wizParseFeedback.className = 'rounded-2xl p-3.5 text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200';
+            el.wizParseFeedback.textContent = err.message || 'Erreur lors de la lecture du fichier.';
+            el.wizParseFeedback.classList.remove('hidden');
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      }
+
+      function downloadTemplateXlsx() {
+        const isSubgroup = wizardDraft.mode === 'subgroup';
+        const rows = isSubgroup
+          ? [
+              ['Groupe de TP', 'Sous-groupe', "Numéro d'étudiant", 'Nom', 'Préparation & Protocole', 'Manipulation & Sécurité', 'Analyse des résultats', 'Compte-rendu'],
+              ['TP1', 'GB3A_1', '2240101', 'MARTIN Léa', '', '', '', ''],
+              ['TP1', 'GB3A_1', '2240102', 'BERNARD Lucas', '', '', '', ''],
+              ['TP1', 'GB3A_1', '2240103', 'DUBOIS Chloé', '', '', '', ''],
+              ['TP1', 'GB3A_2', '2240104', 'THOMAS Nathan', '', '', '', ''],
+              ['TP1', 'GB3A_2', '2240105', 'PETIT Manon', '', '', '', ''],
+              ['TP1', 'GB3A_2', '2240106', 'ROBERT Hugo', '', '', '', ''],
+            ]
+          : [
+              ['Groupe de TP', "Numéro d'étudiant", 'Nom', 'Préparation & Protocole', 'Manipulation & Sécurité', 'Analyse des résultats', 'Compte-rendu'],
+              ['Groupe A', '2240101', 'MARTIN Léa', '', '', '', ''],
+              ['Groupe A', '2240102', 'BERNARD Lucas', '', '', '', ''],
+              ['Groupe B', '2240103', 'DUBOIS Chloé', '', '', '', ''],
+              ['Groupe B', '2240104', 'THOMAS Nathan', '', '', '', ''],
+            ];
+
+        const ws = XLSX.utils.aoa_to_sheet(rows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Étudiants');
+        XLSX.writeFile(wb, isSubgroup ? 'Modele_EvalTP_SousGroupes.xlsx' : 'Modele_EvalTP_Individuel.xlsx');
+      }
+
+      // ==================== DONNÉES DE DÉMONSTRATION ====================
+
+      function loadDemoEvaluations() {
+        const c1 = generateId('comp');
+        const c2 = generateId('comp');
+        const c3 = generateId('comp');
+        const c4 = generateId('comp');
+
+        const eval1 = normalizeEvaluation({
+          id: generateId('eval'),
+          title: 'TP1 Chimie — Titrage pH-métrique (BUT1)',
+          mode: 'individual',
+          updatedAt: new Date().toISOString(),
+          competencies: [
+            { id: c1, name: 'Préparation de la verrerie', coef: 1, scope: 'individual' },
+            { id: c2, name: 'Réalisation du titrage', coef: 2, scope: 'individual' },
+            { id: c3, name: 'Exploitation de la courbe', coef: 1.5, scope: 'individual' },
+            { id: c4, name: 'Sécurité & rangement', coef: 0.5, scope: 'individual' },
+          ],
+          students: [
+            { id: generateId('stu'), group: 'Groupe A', studentNumber: '2250014', name: 'ALVAREZ Camille', grades: { [c1]: 'A', [c2]: 'B', [c3]: 'A', [c4]: 'A' }, note: 'Très bonne autonomie.', malus: 0.5, malusComment: 'Aide apportée au rangement collectif' },
+            { id: generateId('stu'), group: 'Groupe A', studentNumber: '2250028', name: 'BOUCHER Maxime', grades: { [c1]: 'B', [c2]: 'C', [c3]: 'B', [c4]: 'A' }, note: '', malus: 0, malusComment: '' },
+            { id: generateId('stu'), group: 'Groupe A', studentNumber: '2250041', name: 'CARPENTIER Inès', grades: { [c1]: 'A', [c2]: 'B' }, note: '', malus: 0, malusComment: '' },
+            { id: generateId('stu'), group: 'Groupe B', studentNumber: '2250053', name: 'DELACROIX Enzo', grades: { [c1]: 'C', [c2]: 'D', [c3]: 'C', [c4]: 'B' }, note: 'Revoir le rinçage de la burette.', malus: -1, malusComment: 'Oubli des lunettes de protection' },
+            { id: generateId('stu'), group: 'Groupe B', studentNumber: '2250067', name: 'FOURNIER Sarah', grades: {}, note: '', malus: 0, malusComment: '' },
+          ],
+          settings: { maxScore: 20 },
+        });
+
+        const sc1 = generateId('comp');
+        const sc2 = generateId('comp');
+        const sc3 = generateId('comp');
+        const sc4 = generateId('comp');
+
+        const eval2 = normalizeEvaluation({
+          id: generateId('eval'),
+          title: 'TP Projet — Analyse microbiologique (BUT2)',
+          mode: 'subgroup',
+          updatedAt: new Date(Date.now() - 3600 * 1000).toISOString(),
+          competencies: [
+            { id: sc1, name: 'Organisation du poste & stérilité', coef: 1.5, scope: 'collective' },
+            { id: sc2, name: 'Synthèse orale de l’équipe', coef: 1.5, scope: 'collective' },
+            { id: sc3, name: 'Geste technique individuel', coef: 2, scope: 'individual' },
+            { id: sc4, name: 'Interprétation personnelle', coef: 1, scope: 'individual' },
+          ],
+          students: [
+            { id: generateId('stu'), group: 'TP1', subgroup: 'GB3A_1', studentNumber: '2240112', name: 'GARNIER Léa', grades: { [sc1]: 'A', [sc2]: 'B', [sc3]: 'A', [sc4]: 'B' }, note: 'Excellente maîtrise du geste.', malus: 0, malusComment: '' },
+            { id: generateId('stu'), group: 'TP1', subgroup: 'GB3A_1', studentNumber: '2240118', name: 'HENRY Lucas', grades: { [sc1]: 'A', [sc2]: 'B', [sc3]: 'B', [sc4]: 'C' }, note: '', malus: 0, malusComment: '' },
+            { id: generateId('stu'), group: 'TP1', subgroup: 'GB3A_1', studentNumber: '2240125', name: 'JOLY Manon', grades: { [sc1]: 'A', [sc2]: 'B', [sc3]: 'A', [sc4]: 'A' }, note: '', malus: 0.5, malusComment: 'Initiative pertinente sur les témoins' },
+            { id: generateId('stu'), group: 'TP1', subgroup: 'GB3A_2', studentNumber: '2240131', name: 'LAURENT Noah', grades: { [sc1]: 'B', [sc2]: 'B' }, note: '', malus: 0, malusComment: '' },
+            { id: generateId('stu'), group: 'TP1', subgroup: 'GB3A_2', studentNumber: '2240139', name: 'MERCIER Clara', grades: { [sc1]: 'B', [sc2]: 'B' }, note: '', malus: 0, malusComment: '' },
+            { id: generateId('stu'), group: 'TP1', subgroup: 'GB3A_2', studentNumber: '2240144', name: 'MOREL Hugo', grades: { [sc1]: 'B', [sc2]: 'B' }, note: '', malus: 0, malusComment: '' },
+          ],
+          subgroupNotes: {
+            GB3A_1: 'Équipe très bien coordonnée, paillasse impeccable.',
+          },
+          subgroupMalus: {
+            GB3A_1: { points: 0, comment: '' },
+          },
+          settings: { maxScore: 20 },
+        });
+
+        state.evaluations.unshift(eval2, eval1);
+        saveState();
+        renderApp();
+        showToast('2 évaluations exemples ajoutées !', 'success');
+      }
+
+      // ==================== SAUVEGARDE / RESTAURATION JSON ====================
+
+      function backupAllJson() {
+        if (state.evaluations.length === 0) {
+          showToast('Aucune évaluation à sauvegarder.', 'info');
+          return;
+        }
+        const payload = {
+          app: 'EvalTP',
+          version: 3,
+          exportedAt: new Date().toISOString(),
+          evaluations: state.evaluations,
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const dateTag = new Date().toISOString().slice(0, 10);
+        a.href = url;
+        a.download = `EvalTP_Sauvegarde_${dateTag}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Fichier de sauvegarde .json téléchargé.', 'success');
+      }
+
+      function restoreAllJson(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const parsed = JSON.parse(e.target.result);
+            const list = Array.isArray(parsed) ? parsed : parsed.evaluations;
+            if (!Array.isArray(list) || list.length === 0) {
+              throw new Error('Fichier JSON invalide ou vide.');
+            }
+            const normalized = list.map(normalizeEvaluation);
+            // Fusion sans écraser les autres : remplace si même ID, sinon ajoute
+            for (const incoming of normalized) {
+              const existingIdx = state.evaluations.findIndex((ev) => ev.id === incoming.id);
+              if (existingIdx !== -1) {
+                state.evaluations[existingIdx] = incoming;
+              } else {
+                state.evaluations.unshift(incoming);
+              }
+            }
+            saveState();
+            renderApp();
+            showToast(`${normalized.length} évaluation(s) restaurée(s) avec succès.`, 'success');
+          } catch (err) {
+            showToast(err.message || 'Impossible de lire ce fichier JSON.', 'error');
+          }
+        };
+        reader.readAsText(file);
+      }
+
+      // ==================== RENDU PRINCIPAL & NAVIGATION ====================
+
+      function openDashboard() {
+        state.activeEvalId = null;
+        saveState();
+        renderApp();
+      }
+
+      function openEvaluation(evalId) {
+        const ev = state.evaluations.find((e) => e.id === evalId);
+        if (!ev) return;
+        state.activeEvalId = ev.id;
+        state.selectedGroup = '__ALL__';
+        state.searchQuery = '';
+        state.indivDisplayMode = 'student';
+        state.selectedCompetencyIdx = 0;
+        el.searchStudentInput.value = '';
+        saveState();
+        renderApp();
+      }
+
+      function renderHeader() {
+        const hasEvals = state.evaluations.length > 0;
+        const activeEv = getActiveEvaluation();
+
+        if (hasEvals) {
+          el.headerEvalSwitcherWrap.classList.remove('hidden');
+          el.headerEvalSelect.innerHTML =
+            `<option value="__DASHBOARD__">Toutes mes évaluations (${state.evaluations.length})</option>` +
+            state.evaluations
+              .map(
+                (ev) =>
+                  `<option value="${escapeHtml(ev.id)}" ${ev.id === state.activeEvalId ? 'selected' : ''}>${escapeHtml(ev.title)}</option>`
+              )
+              .join('');
+        } else {
+          el.headerEvalSwitcherWrap.classList.add('hidden');
+        }
+
+        if (activeEv) {
+          el.btnHeaderHome.classList.remove('hidden');
+          el.btnNewEvalTop.classList.remove('hidden');
+        } else {
+          el.btnHeaderHome.classList.add('hidden');
+          // Masquer le bouton du haut sur l'accueil vide car il est dans l'encadré principal
+          if (hasEvals) {
+            el.btnNewEvalTop.classList.remove('hidden');
+          } else {
+            el.btnNewEvalTop.classList.add('hidden');
+          }
+        }
+      }
+
+      function renderApp() {
+        renderHeader();
+        const activeEv = getActiveEvaluation();
+        if (!activeEv) {
+          el.evaluationView.classList.add('hidden');
+          el.dashboardView.classList.remove('hidden');
+          renderDashboard();
+        } else {
+          el.dashboardView.classList.add('hidden');
+          el.evaluationView.classList.remove('hidden');
+          renderEvaluationView(activeEv);
+        }
+      }
+
+      // ==================== RENDU TABLEAU DE BORD ====================
+
+      function renderDashboard() {
+        if (state.evaluations.length === 0) {
+          el.emptyDashboardBox.classList.remove('hidden');
+          el.evaluationsGrid.classList.add('hidden');
+          el.evaluationsGrid.innerHTML = '';
+          return;
+        }
+
+        el.emptyDashboardBox.classList.add('hidden');
+        el.evaluationsGrid.classList.remove('hidden');
+
+        el.evaluationsGrid.innerHTML = state.evaluations
+          .map((ev) => {
+            const stats = computeEvaluationStats(ev);
+            const isSg = ev.mode === 'subgroup';
+            const modeBadge = isSg
+              ? `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">Sous-groupes</span>`
+              : `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">Individuelle</span>`;
+
+            return `
+              <article class="bg-white rounded-3xl border border-slate-200/90 hover:border-teal-400 shadow-xs hover:shadow-md transition p-5 flex flex-col justify-between gap-4">
+                <div class="space-y-3 cursor-pointer" data-open-eval="${escapeHtml(ev.id)}">
+                  <div class="flex items-center justify-between gap-2">
+                    ${modeBadge}
+                    <span class="text-[11px] text-slate-400 font-medium">${formatDateFr(ev.updatedAt)}</span>
+                  </div>
+
+                  <div>
+                    <h2 class="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">${escapeHtml(ev.title)}</h2>
+                    <p class="text-xs text-slate-500 mt-1">
+                      ${stats.completed} / ${stats.total} évalués • ${ev.competencies.length} compétence(s) • Moyenne :
+                      <strong class="text-slate-800">${stats.avg !== null ? `${formatScoreFr(stats.avg)}/${ev.settings.maxScore}` : '—'}</strong>
+                    </p>
+                  </div>
+
+                  <div class="space-y-1">
+                    <div class="flex justify-between text-[11px] font-bold text-slate-500">
+                      <span>Avancement</span>
+                      <span>${stats.pct}%</span>
+                    </div>
+                    <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div class="h-full bg-gradient-to-r from-teal-500 to-emerald-500 rounded-full" style="width: ${stats.pct}%"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    data-open-eval="${escapeHtml(ev.id)}"
+                    class="px-3.5 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition"
+                  >
+                    Ouvrir
+                  </button>
+
+                  <div class="flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-bilan-eval="${escapeHtml(ev.id)}"
+                      title="Bilan par compétence"
+                      class="p-2 rounded-xl text-indigo-700 hover:bg-indigo-50 transition text-xs font-bold"
+                    >
+                      Bilan
+                    </button>
+                    <button
+                      type="button"
+                      data-export-eval="${escapeHtml(ev.id)}"
+                      title="Exporter"
+                      class="p-2 rounded-xl text-emerald-700 hover:bg-emerald-50 transition text-xs font-bold"
+                    >
+                      Exporter
+                    </button>
+                    <button
+                      type="button"
+                      data-dup-eval="${escapeHtml(ev.id)}"
+                      title="Dupliquer cette grille"
+                      class="p-2 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition"
+                    >
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 01-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 011.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 00-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 01-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 00-3.375-3.375h-1.5a1.125 1.125 0 01-1.125-1.125v-1.5a3.375 3.375 0 00-3.375-3.375H9.75" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      data-del-eval="${escapeHtml(ev.id)}"
+                      title="Supprimer"
+                      class="p-2 rounded-xl text-rose-500 hover:bg-rose-50 hover:text-rose-700 transition"
+                    >
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </article>
+            `;
+          })
+          .join('');
+      }
+
+      // ==================== RENDU VUE ÉVALUATION ACTIVE ====================
+
+      function renderEvaluationView(ev) {
+        const isSg = ev.mode === 'subgroup';
+        const stats = computeEvaluationStats(ev);
+
+        el.evalTitleHeading.textContent = ev.title;
+        el.evalStatsLine.textContent = `${stats.completed} / ${stats.total} évalués • Moyenne : ${
+          stats.avg !== null ? `${formatScoreFr(stats.avg)}/${ev.settings.maxScore}` : '—'
+        }`;
+        el.evalProgressBar.style.width = `${stats.pct}%`;
+
+        if (isSg) {
+          el.evalModeBadge.textContent = 'Par sous-groupes';
+          el.evalModeBadge.className = 'text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200';
+          const split = getScopeSplit(ev.competencies);
+          el.evalScopeSplitBadge.textContent = `Collectif ${split.collectivePct}% • Individuel ${split.individualPct}%`;
+          el.evalScopeSplitBadge.classList.remove('hidden');
+          el.indivViewToggleWrap.classList.add('hidden');
+          el.competencySelectorBar.classList.add('hidden');
+        } else {
+          el.evalModeBadge.textContent = 'Individuelle';
+          el.evalModeBadge.className = 'text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200';
+          el.evalScopeSplitBadge.classList.add('hidden');
+          el.indivViewToggleWrap.classList.remove('hidden');
+
+          // Style du curseur Par étudiant / Par compétence
+          if (state.indivDisplayMode === 'student') {
+            el.btnModeByStudent.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition bg-white text-teal-700 shadow-2xs';
+            el.btnModeByCompetency.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:text-slate-900';
+            el.competencySelectorBar.classList.add('hidden');
+          } else {
+            el.btnModeByCompetency.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition bg-white text-teal-700 shadow-2xs';
+            el.btnModeByStudent.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:text-slate-900';
+            el.competencySelectorBar.classList.remove('hidden');
+          }
+        }
+
+        // Menu déroulant des groupes avec compteurs
+        const groups = Array.from(new Set(ev.students.map((s) => s.group)));
+        if (state.selectedGroup !== '__ALL__' && !groups.includes(state.selectedGroup)) {
+          state.selectedGroup = '__ALL__';
+        }
+
+        let groupOptionsHtml = `<option value="__ALL__" ${state.selectedGroup === '__ALL__' ? 'selected' : ''}>Tous les groupes (${stats.completed}/${stats.total})</option>`;
+        for (const g of groups) {
+          const gStudents = ev.students.filter((s) => s.group === g);
+          const gDone = gStudents.filter((s) => isStudentComplete(ev, s)).length;
+          groupOptionsHtml += `<option value="${escapeHtml(g)}" ${state.selectedGroup === g ? 'selected' : ''}>${escapeHtml(g)} (${gDone}/${gStudents.length})</option>`;
+        }
+        el.groupFilterSelect.innerHTML = groupOptionsHtml;
+
+        const filteredStudents = getFilteredStudents(ev);
+
+        if (isSg) {
+          renderSubgroupsCards(ev, filteredStudents);
+        } else if (state.indivDisplayMode === 'competency') {
+          renderByCompetencyList(ev, filteredStudents);
+        } else {
+          renderIndividualStudentsList(ev, filteredStudents);
+        }
+      }
+
+      function renderMalusPill(pts) {
+        const n = Number(pts) || 0;
+        if (n === 0) return '';
+        if (n > 0) {
+          return `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">${formatSignedPointsFr(n)} pt</span>`;
+        }
+        return `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">${formatSignedPointsFr(n)} pt</span>`;
+      }
+
+      function renderIndividualStudentsList(ev, students) {
+        if (students.length === 0) {
+          el.evaluationItemsList.innerHTML = `
+            <div class="bg-white rounded-3xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+              Aucun étudiant ne correspond aux filtres sélectionnés.
+            </div>
+          `;
+          return;
+        }
+
+        el.evaluationItemsList.innerHTML = students
+          .map((stu) => {
+            const doneCount = countStudentEvaluated(ev, stu);
+            const totalComps = ev.competencies.length;
+            const score = computeStudentScore(ev, stu);
+            const isDone = score !== null;
+
+            const miniBadges = ev.competencies
+              .map((c) => {
+                const g = stu.grades[c.id];
+                if (!g) {
+                  return `<span class="w-6 h-6 rounded-md bg-slate-100 text-slate-400 text-[11px] font-bold flex items-center justify-center">·</span>`;
+                }
+                return `<span class="w-6 h-6 rounded-md grade-${g} selected text-[11px] font-extrabold flex items-center justify-center">${g}</span>`;
+              })
+              .join('');
+
+            return `
+              <button
+                type="button"
+                data-open-student="${escapeHtml(stu.id)}"
+                class="w-full text-left bg-white hover:bg-teal-50/30 rounded-2xl border ${
+                  isDone ? 'border-emerald-200/90' : 'border-slate-200/90'
+                } shadow-2xs p-4 transition flex items-center justify-between gap-3"
+              >
+                <div class="min-w-0 space-y-1.5">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">${escapeHtml(stu.group)}</span>
+                    ${stu.studentNumber ? `<span class="text-[11px] font-medium text-slate-400">N° ${escapeHtml(stu.studentNumber)}</span>` : ''}
+                    ${renderMalusPill(stu.malus)}
+                    ${stu.note ? `<span class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md font-semibold">Remarque</span>` : ''}
+                  </div>
+                  <div class="font-extrabold text-slate-900 text-base truncate">${escapeHtml(stu.name)}</div>
+                  <div class="flex flex-wrap items-center gap-1 pt-0.5">
+                    ${miniBadges}
+                    <span class="text-[11px] font-semibold text-slate-400 ml-1">${doneCount}/${totalComps}</span>
+                  </div>
+                </div>
+
+                <div class="text-right shrink-0 flex items-center gap-2.5">
+                  <div>
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Note</div>
+                    <div class="text-base sm:text-lg font-extrabold ${isDone ? 'text-teal-700' : 'text-slate-300'}">
+                      ${isDone ? `${formatScoreFr(score)}/${ev.settings.maxScore}` : '—'}
+                    </div>
+                  </div>
+                  <svg class="w-5 h-5 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+                  </svg>
+                </div>
+              </button>
+            `;
+          })
+          .join('');
+      }
+
+      function renderByCompetencyList(ev, students) {
+        if (!ev.competencies.length) return;
+        if (state.selectedCompetencyIdx >= ev.competencies.length) {
+          state.selectedCompetencyIdx = 0;
+        }
+
+        el.activeCompetencySelect.innerHTML = ev.competencies
+          .map((comp, idx) => {
+            const doneCount = students.filter((s) => GRADES.includes(s.grades[comp.id])).length;
+            const check = students.length > 0 && doneCount === students.length ? ' ✓' : '';
+            return `<option value="${idx}" ${idx === state.selectedCompetencyIdx ? 'selected' : ''}>${idx + 1}. ${escapeHtml(comp.name)} (${doneCount}/${students.length})${check}</option>`;
+          })
+          .join('');
+
+        const activeComp = ev.competencies[state.selectedCompetencyIdx];
+
+        if (students.length === 0) {
+          el.evaluationItemsList.innerHTML = `
+            <div class="bg-white rounded-3xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+              Aucun étudiant ne correspond aux filtres sélectionnés.
+            </div>
+          `;
+          return;
+        }
+
+        el.evaluationItemsList.innerHTML = students
+          .map((stu) => {
+            const currentGrade = stu.grades[activeComp.id] || '';
+            const score = computeStudentScore(ev, stu);
+
+            const gradeButtons = GRADES.map(
+              (g) => `
+                <button
+                  type="button"
+                  data-quick-grade-stu="${escapeHtml(stu.id)}"
+                  data-quick-grade-comp="${escapeHtml(activeComp.id)}"
+                  data-quick-grade-val="${g}"
+                  class="grade-btn grade-${g} ${currentGrade === g ? 'selected' : ''} h-11 rounded-xl border font-extrabold text-sm flex items-center justify-center"
+                >
+                  ${g}
+                </button>
+              `
+            ).join('');
+
+            return `
+              <div class="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-3.5 sm:p-4 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">${escapeHtml(stu.group)}</span>
+                      ${stu.studentNumber ? `<span class="text-[11px] text-slate-400">N° ${escapeHtml(stu.studentNumber)}</span>` : ''}
+                    </div>
+                    <div class="font-extrabold text-slate-900 text-sm sm:text-base truncate mt-0.5">${escapeHtml(stu.name)}</div>
+                  </div>
+
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="text-xs font-extrabold ${score !== null ? 'text-teal-700' : 'text-slate-300'}">
+                      ${score !== null ? `${formatScoreFr(score)}/${ev.settings.maxScore}` : '—'}
+                    </span>
+                    <button
+                      type="button"
+                      data-open-student="${escapeHtml(stu.id)}"
+                      title="Ouvrir la fiche complète de l'étudiant"
+                      class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition"
+                    >
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-5 gap-1.5">
+                  ${gradeButtons}
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      function renderSubgroupsCards(ev, filteredStudents) {
+        const subgroups = buildSubgroupsList(ev, filteredStudents);
+        if (subgroups.length === 0) {
+          el.evaluationItemsList.innerHTML = `
+            <div class="bg-white rounded-3xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+              Aucun sous-groupe ne correspond aux filtres sélectionnés.
+            </div>
+          `;
+          return;
+        }
+
+        el.evaluationItemsList.innerHTML = subgroups
+          .map((sg) => {
+            const allDone = sg.members.every((m) => isStudentComplete(ev, m));
+            const colMalus = ev.subgroupMalus?.[sg.key]?.points || 0;
+
+            const membersHtml = sg.members
+              .map((m) => {
+                const sc = computeStudentScore(ev, m);
+                return `
+                  <div class="flex items-center justify-between text-xs py-1 px-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <span class="font-semibold text-slate-800 truncate">${escapeHtml(m.name)}</span>
+                      ${renderMalusPill(m.malus)}
+                    </div>
+                    <span class="font-extrabold shrink-0 ml-2 ${sc !== null ? 'text-teal-700' : 'text-slate-300'}">
+                      ${sc !== null ? `${formatScoreFr(sc)}/${ev.settings.maxScore}` : '—'}
+                    </span>
+                  </div>
+                `;
+              })
+              .join('');
+
+            return `
+              <button
+                type="button"
+                data-open-subgroup="${escapeHtml(sg.key)}"
+                class="w-full text-left bg-white hover:bg-indigo-50/20 rounded-2xl border ${
+                  allDone ? 'border-emerald-200/90' : 'border-slate-200/90'
+                } shadow-2xs p-4 transition space-y-3"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">${escapeHtml(sg.group)}</span>
+                    <span class="font-extrabold text-base sm:text-lg text-slate-900">${escapeHtml(sg.label)}</span>
+                    <span class="text-xs font-medium text-slate-500">(${sg.members.length} étudiants)</span>
+                    ${renderMalusPill(colMalus)}
+                  </div>
+                  <svg class="w-5 h-5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+                  </svg>
+                </div>
+
+                <div class="space-y-1">
+                  ${membersHtml}
+                </div>
+              </button>
+            `;
+          })
+          .join('');
+      }
+
+      // ==================== MODALE ASSISTANT NOUVELLE ÉVALUATION ====================
+
+      function openWizardModal() {
+        wizardDraft = {
+          mode: 'individual',
+          competencies: [],
+          students: [],
+          rawFileName: '',
+        };
+        el.wizTitleInput.value = '';
+        el.wizFileInput.value = '';
+        el.wizParseFeedback.classList.add('hidden');
+        el.wizMaxScore.value = '20';
+
+        updateWizardModeButtons();
+        el.wizardStep1.classList.remove('hidden');
+        el.wizardStep2.classList.add('hidden');
+        el.btnWizBack.classList.add('hidden');
+        el.btnWizCreate.classList.add('hidden');
+        el.wizardStepBadge.textContent = 'Étape 1 / 2';
+        el.wizardTitle.textContent = 'Nouvelle évaluation de TP';
+
+        el.wizardModal.classList.remove('hidden');
+      }
+
+      function closeWizardModal() {
+        el.wizardModal.classList.add('hidden');
+      }
+
+      function updateWizardModeButtons() {
+        const isSg = wizardDraft.mode === 'subgroup';
+        if (!isSg) {
+          el.btnWizModeIndiv.className = 'p-3.5 rounded-2xl border-2 border-teal-600 bg-teal-50/60 text-left transition';
+          el.btnWizModeIndiv.querySelector('span.rounded-full').className = 'w-2.5 h-2.5 rounded-full bg-teal-600';
+          el.btnWizModeSubgroup.className = 'p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-slate-300 text-left transition';
+          el.btnWizModeSubgroup.querySelector('span.rounded-full').className = 'w-2.5 h-2.5 rounded-full bg-slate-300';
+          el.wizTemplateHint.textContent = "Colonnes attendues : Groupe | Numéro d'étudiant | Nom | Compétence 1 | Compétence 2...";
+        } else {
+          el.btnWizModeSubgroup.className = 'p-3.5 rounded-2xl border-2 border-indigo-600 bg-indigo-50/60 text-left transition';
+          el.btnWizModeSubgroup.querySelector('span.rounded-full').className = 'w-2.5 h-2.5 rounded-full bg-indigo-600';
+          el.btnWizModeIndiv.className = 'p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-slate-300 text-left transition';
+          el.btnWizModeIndiv.querySelector('span.rounded-full').className = 'w-2.5 h-2.5 rounded-full bg-slate-300';
+          el.wizTemplateHint.textContent = "Colonnes attendues : Groupe | Sous-groupe | Numéro d'étudiant | Nom | Compétence 1...";
+        }
+      }
+
+      function renderCompetenciesConfigList(containerEl, competencies, isSubgroup, splitSummaryEl, options = {}) {
+        const editable = Boolean(options.editable);
+        const totalCoef = competencies.reduce((acc, c) => acc + (Number(c.coef) || 0), 0);
+
+        if (isSubgroup && splitSummaryEl) {
+          const split = getScopeSplit(competencies);
+          splitSummaryEl.textContent = `Collectif ${split.collectivePct}% • Individuel ${split.individualPct}%`;
+          splitSummaryEl.classList.remove('hidden');
+        } else if (splitSummaryEl) {
+          splitSummaryEl.classList.add('hidden');
+        }
+
+        containerEl.innerHTML = competencies
+          .map((comp, idx) => {
+            const pct = totalCoef > 0 ? Math.round(((Number(comp.coef) || 0) / totalCoef) * 100) : 0;
+            const scopeToggle = isSubgroup
+              ? `
+                <div class="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200">
+                  <button
+                    type="button"
+                    data-comp-scope-idx="${idx}"
+                    data-comp-scope-val="collective"
+                    class="px-2 py-1 rounded-md text-[11px] font-bold transition ${
+                      comp.scope === 'collective' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                    }"
+                  >
+                    Collectif
+                  </button>
+                  <button
+                    type="button"
+                    data-comp-scope-idx="${idx}"
+                    data-comp-scope-val="individual"
+                    class="px-2 py-1 rounded-md text-[11px] font-bold transition ${
+                      comp.scope !== 'collective' ? 'bg-teal-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                    }"
+                  >
+                    Individuel
+                  </button>
+                </div>
+              `
+              : '';
+
+            const nameBlock = editable
+              ? `<input
+                  type="text"
+                  data-comp-name-idx="${idx}"
+                  value="${escapeHtml(comp.name)}"
+                  placeholder="Intitulé de la compétence..."
+                  class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />`
+              : `<div class="font-bold text-xs sm:text-sm text-slate-900 break-words">${escapeHtml(comp.name)}</div>`;
+
+            const deleteBtn =
+              editable && competencies.length > 1
+                ? `<button
+                    type="button"
+                    data-comp-del-idx="${idx}"
+                    title="Supprimer cette compétence"
+                    class="w-8 h-8 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 flex items-center justify-center ml-1"
+                  >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+                    </svg>
+                  </button>`
+                : '';
+
+            return `
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  ${nameBlock}
+                  <div class="flex flex-wrap items-center gap-2">
+                    ${scopeToggle}
+                    <span class="text-[11px] font-semibold text-slate-500">Poids : ${pct}%</span>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                  <span class="text-xs font-semibold text-slate-500 mr-1">Coeff</span>
+                  <button
+                    type="button"
+                    data-comp-coef-delta="-0.5"
+                    data-comp-coef-idx="${idx}"
+                    class="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 font-extrabold text-slate-700"
+                  >
+                    −
+                  </button>
+                  <span class="w-10 text-center font-extrabold text-sm text-slate-900">${formatScoreFr(comp.coef)}</span>
+                  <button
+                    type="button"
+                    data-comp-coef-delta="0.5"
+                    data-comp-coef-idx="${idx}"
+                    class="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 font-extrabold text-slate-700"
+                  >
+                    +
+                  </button>
+                  ${deleteBtn}
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      function goToWizardStep2() {
+        el.wizardStep1.classList.add('hidden');
+        el.wizardStep2.classList.remove('hidden');
+        el.btnWizBack.classList.remove('hidden');
+        el.btnWizCreate.classList.remove('hidden');
+        el.wizardStepBadge.textContent = 'Étape 2 / 2';
+        el.wizardTitle.textContent = 'Paramétrage des coefficients';
+
+        renderCompetenciesConfigList(
+          el.wizCompetenciesList,
+          wizardDraft.competencies,
+          wizardDraft.mode === 'subgroup',
+          el.wizSplitSummary
+        );
+      }
+
+      function createEvaluationFromWizard() {
+        const title = el.wizTitleInput.value.trim() || 'Évaluation TP';
+        const newEval = normalizeEvaluation({
+          id: generateId('eval'),
+          title,
+          mode: wizardDraft.mode,
+          updatedAt: new Date().toISOString(),
+          competencies: wizardDraft.competencies,
+          students: wizardDraft.students,
+          subgroupNotes: {},
+          subgroupMalus: {},
+          settings: {
+            maxScore: Number(el.wizMaxScore.value) || 20,
+            scale: { ...FIXED_SCALE },
+          },
+        });
+
+        state.evaluations.unshift(newEval);
+        closeWizardModal();
+        openEvaluation(newEval.id);
+        showToast('Évaluation créée et prête !', 'success');
+      }
+
+      // ==================== MODALE ÉVALUATION INDIVIDUELLE ====================
+
+      function openStudentModal(studentId) {
+        const ev = getActiveEvaluation();
+        if (!ev) return;
+        currentStudentId = studentId;
+        renderStudentModal();
+        el.studentModal.classList.remove('hidden');
+      }
+
+      function closeStudentModal() {
+        el.studentModal.classList.add('hidden');
+        currentStudentId = null;
+        renderApp();
+      }
+
+      function renderStudentModal() {
+        const ev = getActiveEvaluation();
+        if (!ev) return;
+        const filtered = getFilteredStudents(ev);
+        const idx = filtered.findIndex((s) => s.id === currentStudentId);
+        const stu = idx !== -1 ? filtered[idx] : ev.students.find((s) => s.id === currentStudentId);
+        if (!stu) return;
+
+        el.stuModalGroup.textContent = stu.group;
+        el.stuModalNumber.textContent = stu.studentNumber ? `N° ${stu.studentNumber}` : '';
+        el.stuModalName.textContent = stu.name;
+
+        const score = computeStudentScore(ev, stu);
+        el.stuModalScore.textContent = score !== null ? `${formatScoreFr(score)} / ${ev.settings.maxScore}` : '—';
+
+        el.stuModalCompetencies.innerHTML = ev.competencies
+          .map((comp) => {
+            const current = stu.grades[comp.id] || '';
+            const buttons = GRADES.map(
+              (g) => `
+                <button
+                  type="button"
+                  data-stu-grade-comp="${escapeHtml(comp.id)}"
+                  data-stu-grade-val="${g}"
+                  class="grade-btn grade-${g} ${current === g ? 'selected' : ''} h-12 rounded-xl border font-extrabold text-base flex items-center justify-center"
+                >
+                  ${g}
+                </button>
+              `
+            ).join('');
+
+            return `
+              <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+                <div class="flex items-start justify-between gap-2">
+                  <span class="font-bold text-sm text-slate-900 leading-snug">${escapeHtml(comp.name)}</span>
+                  <span class="text-[11px] font-bold text-slate-400 shrink-0">Coeff ${formatScoreFr(comp.coef)}</span>
+                </div>
+                <div class="grid grid-cols-5 gap-2">
+                  ${buttons}
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+
+        el.stuModalMalusInput.value = Number(stu.malus) || 0;
+        el.stuModalMalusComment.value = stu.malusComment || '';
+        el.stuModalNote.value = stu.note || '';
+
+        if (idx !== -1) {
+          el.stuModalPosition.textContent = `${idx + 1} / ${filtered.length}`;
+          el.btnPrevStudent.disabled = idx === 0;
+          el.btnNextStudent.disabled = idx === filtered.length - 1;
+          el.btnPrevStudent.classList.toggle('opacity-40', idx === 0);
+          el.btnNextStudent.classList.toggle('opacity-40', idx === filtered.length - 1);
+        } else {
+          el.stuModalPosition.textContent = '';
+        }
+      }
+
+      // ==================== MODALE ÉVALUATION SOUS-GROUPE ====================
+
+      function openSubgroupModal(sgKey) {
+        currentSubgroupKey = sgKey;
+        el.sgReorderPanel.classList.add('hidden');
+        renderSubgroupModal();
+        el.subgroupModal.classList.remove('hidden');
+      }
+
+      function closeSubgroupModal() {
+        el.subgroupModal.classList.add('hidden');
+        currentSubgroupKey = null;
+        renderApp();
+      }
+
+      function renderSubgroupModal() {
+        const ev = getActiveEvaluation();
+        if (!ev) return;
+
+        const filtered = getFilteredStudents(ev);
+        const allSubgroups = buildSubgroupsList(ev, filtered.length ? filtered : ev.students);
+        const sgIdx = allSubgroups.findIndex((g) => g.key === currentSubgroupKey);
+        const sg = sgIdx !== -1 ? allSubgroups[sgIdx] : buildSubgroupsList(ev, ev.students).find((g) => g.key === currentSubgroupKey);
+        if (!sg) return;
+
+        el.sgModalGroupBadge.textContent = sg.group;
+        el.sgModalCountBadge.textContent = `${sg.members.length} étudiant(s)`;
+        el.sgModalTitle.textContent = sg.label;
+
+        // Bandeau des membres et leurs notes en direct
+        el.sgModalMembersBar.innerHTML = sg.members
+          .map((m) => {
+            const sc = computeStudentScore(ev, m);
+            return `
+              <div class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 flex items-center gap-2 text-xs">
+                <span class="font-bold text-slate-800">${escapeHtml(m.name)}</span>
+                <span class="font-extrabold ${sc !== null ? 'text-teal-700' : 'text-slate-300'}">
+                  ${sc !== null ? `${formatScoreFr(sc)}/${ev.settings.maxScore}` : '—'}
+                </span>
+              </div>
+            `;
+          })
+          .join('');
+
+        // Panneau réorganisation des étudiants
+        el.sgReorderList.innerHTML = sg.members
+          .map(
+            (m, i) => `
+              <div class="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-amber-200/80 text-xs">
+                <span class="font-bold text-slate-800">${i + 1}. ${escapeHtml(m.name)}</span>
+                <div class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-sg-move-stu="${escapeHtml(m.id)}"
+                    data-sg-move-dir="-1"
+                    ${i === 0 ? 'disabled' : ''}
+                    class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 font-bold"
+                  >
+                    &uarr;
+                  </button>
+                  <button
+                    type="button"
+                    data-sg-move-stu="${escapeHtml(m.id)}"
+                    data-sg-move-dir="1"
+                    ${i === sg.members.length - 1 ? 'disabled' : ''}
+                    class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 font-bold"
+                  >
+                    &darr;
+                  </button>
+                </div>
+              </div>
+            `
+          )
+          .join('');
+
+        // 1. Compétences collectives
+        const colComps = ev.competencies.filter((c) => c.scope === 'collective');
+        if (colComps.length === 0) {
+          el.sgModalCollectiveList.innerHTML = `<p class="text-xs text-slate-400 italic">Aucune compétence collective paramétrée.</p>`;
+        } else {
+          el.sgModalCollectiveList.innerHTML = colComps
+            .map((comp) => {
+              // Lettre commune (prise sur le premier membre)
+              const current = sg.members[0]?.grades[comp.id] || '';
+              const buttons = GRADES.map(
+                (g) => `
+                  <button
+                    type="button"
+                    data-sg-col-comp="${escapeHtml(comp.id)}"
+                    data-sg-col-val="${g}"
+                    class="grade-btn grade-${g} ${current === g ? 'selected' : ''} h-11 rounded-xl border font-extrabold text-sm flex items-center justify-center"
+                  >
+                    ${g}
+                  </button>
+                `
+              ).join('');
+
+              return `
+                <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2">
+                  <div class="flex items-start justify-between gap-2">
+                    <span class="font-bold text-sm text-slate-900">${escapeHtml(comp.name)}</span>
+                    <span class="text-[11px] font-bold text-indigo-600 shrink-0">Coeff ${formatScoreFr(comp.coef)}</span>
+                  </div>
+                  <div class="grid grid-cols-5 gap-1.5">
+                    ${buttons}
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+        }
+
+        // Bonus/malus collectif & remarque collective
+        const colMalusObj = (ev.subgroupMalus && ev.subgroupMalus[sg.key]) || { points: 0, comment: '' };
+        el.sgColMalusInput.value = Number(colMalusObj.points) || 0;
+        el.sgColMalusComment.value = colMalusObj.comment || '';
+        el.sgModalNote.value = (ev.subgroupNotes && ev.subgroupNotes[sg.key]) || '';
+
+        // 2. Compétences individuelles (tous les étudiants du sous-groupe sous chaque compétence)
+        const indComps = ev.competencies.filter((c) => c.scope !== 'collective');
+        if (indComps.length === 0) {
+          el.sgModalIndividualList.innerHTML = `<p class="text-xs text-slate-400 italic">Aucune compétence individuelle paramétrée.</p>`;
+        } else {
+          el.sgModalIndividualList.innerHTML = indComps
+            .map((comp) => {
+              const memberRows = sg.members
+                .map((m) => {
+                  const cur = m.grades[comp.id] || '';
+                  const btns = GRADES.map(
+                    (g) => `
+                      <button
+                        type="button"
+                        data-sg-ind-stu="${escapeHtml(m.id)}"
+                        data-sg-ind-comp="${escapeHtml(comp.id)}"
+                        data-sg-ind-val="${g}"
+                        class="grade-btn grade-${g} ${cur === g ? 'selected' : ''} h-10 rounded-lg border font-extrabold text-xs sm:text-sm flex items-center justify-center"
+                      >
+                        ${g}
+                      </button>
+                    `
+                  ).join('');
+
+                  return `
+                    <div class="pt-2 border-t border-slate-100 first:border-t-0 first:pt-0 space-y-1.5">
+                      <div class="flex items-center justify-between text-xs">
+                        <span class="font-bold text-slate-800">${escapeHtml(m.name)}</span>
+                        ${m.studentNumber ? `<span class="text-slate-400">N° ${escapeHtml(m.studentNumber)}</span>` : ''}
+                      </div>
+                      <div class="grid grid-cols-5 gap-1.5">
+                        ${btns}
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('');
+
+              return `
+                <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+                  <div class="flex items-start justify-between gap-2">
+                    <span class="font-bold text-sm text-slate-900">${escapeHtml(comp.name)}</span>
+                    <span class="text-[11px] font-bold text-teal-600 shrink-0">Coeff ${formatScoreFr(comp.coef)}</span>
+                  </div>
+                  <div class="space-y-2.5">
+                    ${memberRows}
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+        }
+
+        // Remarques individuelles (synchronisées avec l'ordre des membres)
+        el.sgModalIndivNotesList.innerHTML = sg.members
+          .map(
+            (m) => `
+              <div class="space-y-1">
+                <label class="block text-xs font-bold text-slate-700">${escapeHtml(m.name)}</label>
+                <input
+                  type="text"
+                  data-sg-ind-note-stu="${escapeHtml(m.id)}"
+                  value="${escapeHtml(m.note || '')}"
+                  placeholder="Remarque individuelle pour ${escapeHtml(m.name)}..."
+                  class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+            `
+          )
+          .join('');
+
+        // Bonus / Malus individuels
+        el.sgModalIndivMalusList.innerHTML = sg.members
+          .map(
+            (m) => `
+              <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-bold text-slate-800">${escapeHtml(m.name)}</span>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" data-sg-ind-malus-btn="${escapeHtml(m.id)}" data-delta="-0.5" class="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold">−</button>
+                    <input
+                      type="number"
+                      step="0.5"
+                      data-sg-ind-malus-input="${escapeHtml(m.id)}"
+                      value="${Number(m.malus) || 0}"
+                      class="w-16 h-8 text-center rounded-lg bg-white border border-slate-200 font-extrabold text-xs sm:text-sm text-slate-900"
+                    />
+                    <button type="button" data-sg-ind-malus-btn="${escapeHtml(m.id)}" data-delta="0.5" class="w-8 h-8 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-extrabold">+</button>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  data-sg-ind-malus-comment="${escapeHtml(m.id)}"
+                  value="${escapeHtml(m.malusComment || '')}"
+                  placeholder="Motif bonus/malus individuel (optionnel)..."
+                  class="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+            `
+          )
+          .join('');
+
+        if (sgIdx !== -1) {
+          el.sgModalPosition.textContent = `${sgIdx + 1} / ${allSubgroups.length}`;
+          el.btnPrevSubgroup.disabled = sgIdx === 0;
+          el.btnNextSubgroup.disabled = sgIdx === allSubgroups.length - 1;
+          el.btnPrevSubgroup.classList.toggle('opacity-40', sgIdx === 0);
+          el.btnNextSubgroup.classList.toggle('opacity-40', sgIdx === allSubgroups.length - 1);
+        }
+      }
+
+      function moveSubgroupMember(studentId, delta) {
+        const ev = getActiveEvaluation();
+        if (!ev) return;
+        const sgStudents = ev.students.filter((s) => getSubgroupKey(s) === currentSubgroupKey);
+        const pos = sgStudents.findIndex((s) => s.id === studentId);
+        const targetPos = pos + delta;
+        if (pos === -1 || targetPos < 0 || targetPos >= sgStudents.length) return;
+
+        const stuA = sgStudents[pos];
+        const stuB = sgStudents[targetPos];
+        const idxA = ev.students.findIndex((s) => s.id === stuA.id);
+        const idxB = ev.students.findIndex((s) => s.id === stuB.id);
+        if (idxA === -1 || idxB === -1) return;
+
+        [ev.students[idxA], ev.students[idxB]] = [ev.students[idxB], ev.students[idxA]];
+        touchEvaluation(ev);
+        renderSubgroupModal();
+      }
+
+      // ==================== MODALE PARAMÈTRES ====================
+
+      function openSettingsModal() {
+        const ev = getActiveEvaluation();
+        if (!ev) return;
+        settingsDraft = {
+          title: ev.title,
+          mode: ev.mode,
+          maxScore: ev.settings.maxScore,
+          competencies: ev.competencies.map((c) => ({ ...c })),
+        };
+
+        el.setTitleInput.value = settingsDraft.title;
+        el.setMaxScore.value = settingsDraft.maxScore;
+
+        renderCompetenciesConfigList(
+          el.setCompetenciesList,
+          settingsDraft.competencies,
+          settingsDraft.mode === 'subgroup',
+          el.setSplitSummary,
+          { editable: true }
+        );
+
+        el.settingsModal.classList.remove('hidden');
+      }
+
+      function closeSettingsModal() {
+        el.settingsModal.classList.add('hidden');
+        settingsDraft = null;
+      }
+
+      function saveSettingsFromModal() {
+        const ev = getActiveEvaluation();
+        if (!ev || !settingsDraft) return;
+        ev.title = el.setTitleInput.value.trim() || ev.title;
+        ev.competencies = settingsDraft.competencies.map((c, idx) => ({
+          ...c,
+          name: String(c.name || '').trim() || `Compétence ${idx + 1}`,
+        }));
+
+        // Nettoyer les notes liées aux compétences éventuellement supprimées
+        const validCompIds = new Set(ev.competencies.map((c) => c.id));
+        for (const stu of ev.students) {
+          Object.keys(stu.grades).forEach((cid) => {
+            if (!validCompIds.has(cid)) {
+              delete stu.grades[cid];
+            }
+          });
+        }
+
+        ev.settings.maxScore = Number(el.setMaxScore.value) > 0 ? Number(el.setMaxScore.value) : 20;
+        ev.settings.scale = { ...FIXED_SCALE };
+        touchEvaluation(ev);
+        closeSettingsModal();
+        renderApp();
+        showToast('Paramètres enregistrés.', 'success');
+      }
+
+      // ==================== MODALE BILAN PAR COMPÉTENCE ====================
+
+      function computeCompetencyDistribution(ev, groupFilter = '__ALL__') {
+        const subset = groupFilter === '__ALL__' ? ev.students : ev.students.filter((s) => s.group === groupFilter);
+
+        return ev.competencies.map((comp) => {
+          const counts = { A: 0, B: 0, C: 0, D: 0, E: 0 };
+          let evaluatedCount = 0;
+
+          for (const stu of subset) {
+            const g = stu.grades[comp.id];
+            if (GRADES.includes(g)) {
+              counts[g]++;
+              evaluatedCount++;
+            }
+          }
+
+          const pcts = {};
+          for (const g of GRADES) {
+            pcts[g] = evaluatedCount > 0 ? Math.round((counts[g] / evaluatedCount) * 100) : 0;
+          }
+
+          return {
+            comp,
+            evaluatedCount,
+            totalStudents: subset.length,
+            counts,
+            pcts,
+          };
+        });
+      }
+
+      function openBilanModal(evalId) {
+        if (evalId && evalId !== state.activeEvalId) {
+          state.activeEvalId = evalId;
+        }
+        const ev = getActiveEvaluation();
+        if (!ev) return;
+
+        el.bilanSubtitle.textContent = ev.title;
+        const groups = Array.from(new Set(ev.students.map((s) => s.group)));
+        el.bilanGroupFilter.innerHTML =
+          `<option value="__ALL__">Tous les groupes (${ev.students.length} étudiants)</option>` +
+          groups.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+
+        renderBilanContent();
+        el.bilanModal.classList.remove('hidden');
+      }
+
+      function renderBilanContent() {
+        const ev = getActiveEvaluation();
+        if (!ev) return;
+        const groupVal = el.bilanGroupFilter.value || '__ALL__';
+        const dist = computeCompetencyDistribution(ev, groupVal);
+
+        const barColors = {
+          A: 'bg-emerald-600',
+          B: 'bg-green-600',
+          C: 'bg-amber-500',
+          D: 'bg-orange-600',
+          E: 'bg-rose-600',
+        };
+
+        el.bilanContent.innerHTML = dist
+          .map((item) => {
+            const segments =
+              item.evaluatedCount > 0
+                ? GRADES.map((g) =>
+                    item.pcts[g] > 0
+                      ? `<div class="${barColors[g]} h-full transition-all" style="width: ${item.pcts[g]}%" title="${g}: ${item.pcts[g]}%"></div>`
+                      : ''
+                  ).join('')
+                : '';
+
+            const pills = GRADES.map(
+              (g) => `
+                <div class="flex flex-col items-center p-2 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <span class="text-xs font-extrabold text-slate-700">${g}</span>
+                  <span class="text-sm font-extrabold text-slate-900 mt-0.5">${item.pcts[g]}%</span>
+                  <span class="text-[10px] text-slate-400">${item.counts[g]} él.</span>
+                </div>
+              `
+            ).join('');
+
+            return `
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 class="font-extrabold text-sm text-slate-900">${escapeHtml(item.comp.name)}</h3>
+                    <p class="text-[11px] text-slate-500">
+                      ${item.evaluatedCount} / ${item.totalStudents} évalués • Coeff ${formatScoreFr(item.comp.coef)}
+                    </p>
+                  </div>
+                </div>
+
+                <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden flex">
+                  ${segments}
+                </div>
+
+                <div class="grid grid-cols-5 gap-1.5">
+                  ${pills}
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      // ==================== EXPORTS (EXCEL, CSV, PDF) ====================
+
+      function openExportModal(evalId) {
+        if (evalId && evalId !== state.activeEvalId) {
+          state.activeEvalId = evalId;
+        }
+        const ev = getActiveEvaluation();
+        if (!ev) return;
+
+        const stats = computeEvaluationStats(ev);
+        el.exportSummaryBox.innerHTML = `
+          <div class="font-extrabold text-slate-900">${escapeHtml(ev.title)}</div>
+          <div>Étudiants évalués : <strong>${stats.completed} / ${stats.total}</strong> (${stats.pct}%)</div>
+          <div>Moyenne des évalués : <strong>${stats.avg !== null ? `${formatScoreFr(stats.avg)} / ${ev.settings.maxScore}` : '—'}</strong></div>
+        `;
+
+        const groups = Array.from(new Set(ev.students.map((s) => s.group)));
+        el.pdfGroupFilterSelect.innerHTML =
+          `<option value="__ALL__">Tous les groupes (${ev.students.length})</option>` +
+          groups.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+
+        el.exportModal.classList.remove('hidden');
+      }
+
+      function buildExportRows(ev) {
+        const isSg = ev.mode === 'subgroup';
+        const header = ['Groupe de TP'];
+        if (isSg) header.push('Sous-groupe');
+        header.push("Numéro d'étudiant", 'Nom');
+        ev.competencies.forEach((c) => header.push(c.name));
+
+        if (isSg) {
+          header.push(
+            'Bonus/Malus collectif (pts)',
+            'Motif Bonus/Malus collectif',
+            'Remarque collective',
+            'Bonus/Malus individuel (pts)',
+            'Motif Bonus/Malus individuel',
+            'Remarque individuelle'
+          );
+        } else {
+          header.push('Bonus/Malus (pts)', 'Motif Bonus/Malus', 'Remarque');
+        }
+        header.push(`Note finale (/${ev.settings.maxScore})`);
+
+        const rows = [header];
+
+        for (const stu of ev.students) {
+          const row = [stu.group];
+          if (isSg) row.push(stu.subgroup || '');
+          row.push(stu.studentNumber || '', stu.name);
+
+          for (const comp of ev.competencies) {
+            row.push(stu.grades[comp.id] || '');
+          }
+
+          if (isSg) {
+            const sgKey = getSubgroupKey(stu);
+            const colM = ev.subgroupMalus?.[sgKey] || { points: 0, comment: '' };
+            row.push(
+              Number(colM.points) || 0,
+              colM.comment || '',
+              ev.subgroupNotes?.[sgKey] || '',
+              Number(stu.malus) || 0,
+              stu.malusComment || '',
+              stu.note || ''
+            );
+          } else {
+            row.push(Number(stu.malus) || 0, stu.malusComment || '', stu.note || '');
+          }
+
+          const score = computeStudentScore(ev, stu);
+          row.push(score !== null ? score : '');
+          rows.push(row);
+        }
+
+        return rows;
+      }
+
+      function exportEvaluationXlsx() {
+        const ev = getActiveEvaluation();
+        if (!ev) return;
+
+        const wb = XLSX.utils.book_new();
+
+        // Onglet 1 : Notes & évaluations
+        const rows1 = buildExportRows(ev);
+        const ws1 = XLSX.utils.aoa_to_sheet(rows1);
+        XLSX.utils.book_append_sheet(wb, ws1, 'Évaluations');
+
+        // Onglet 2 : Barème & Bilan (pourcentages A à E par compétence)
+        const dist = computeCompetencyDistribution(ev, '__ALL__');
+        const totalCoef = ev.competencies.reduce((acc, c) => acc + (Number(c.coef) || 0), 0);
+        const isSg = ev.mode === 'subgroup';
+
+        const rows2 = [
+          ['Titre de l’évaluation', ev.title],
+          ['Note maximale', ev.settings.maxScore],
+          ['Échelle', 'A=4 (Très bonne maîtrise), B=3 (Bonne maîtrise), C=2 (En cours), D=1 (Insuffisante), E=0 (Non traitée/Aucune)'],
+          [],
+          [
+            'Compétence',
+            ...(isSg ? ['Partie'] : []),
+            'Coefficient',
+            'Poids (%)',
+            'Évalués',
+            'A (%)',
+            'B (%)',
+            'C (%)',
+            'D (%)',
+            'E (%)',
+          ],
+        ];
+
+        for (const item of dist) {
+          const weightPct = totalCoef > 0 ? Math.round(((Number(item.comp.coef) || 0) / totalCoef) * 100) : 0;
+          rows2.push([
+            item.comp.name,
+            ...(isSg ? [item.comp.scope === 'collective' ? 'Collective' : 'Individuelle'] : []),
+            Number(item.comp.coef) || 1,
+            weightPct,
+            `${item.evaluatedCount}/${item.totalStudents}`,
+            item.pcts.A,
+            item.pcts.B,
+            item.pcts.C,
+            item.pcts.D,
+            item.pcts.E,
+          ]);
+        }
+
+        const ws2 = XLSX.utils.aoa_to_sheet(rows2);
+        XLSX.utils.book_append_sheet(wb, ws2, 'Barème & Bilan');
+
+        XLSX.writeFile(wb, `${sanitizeFilename(ev.title)}.xlsx`);
+        showToast('Fichier Excel (.xlsx) téléchargé.', 'success');
+      }
+
+      function exportEvaluationCsv() {
+        const ev = getActiveEvaluation();
+        if (!ev) return;
+
+        const rows = buildExportRows(ev);
+        const csvLines = rows.map((row) =>
+          row
+            .map((cell) => {
+              const str = String(cell ?? '');
+              if (str.includes(';') || str.includes('"') || str.includes('\n')) {
+                return `"${str.replace(/"/g, '""')}"`;
+              }
+              return str;
+            })
+            .join(';')
+        );
+
+        const bom = '\uFEFF';
+        const blob = new Blob([bom + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${sanitizeFilename(ev.title)}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Fichier CSV (.csv) téléchargé.', 'success');
+      }
+
+      function exportEvaluationPdf() {
+        const ev = getActiveEvaluation();
+        if (!ev || !window.jspdf) return;
+
+        const groupFilter = el.pdfGroupFilterSelect.value || '__ALL__';
+        const idMode = el.pdfIdentityModeSelect.value || 'name'; // 'name' | 'number' | 'both'
+        const targetStudents =
+          groupFilter === '__ALL__' ? ev.students : ev.students.filter((s) => s.group === groupFilter);
+
+        if (targetStudents.length === 0) {
+          showToast('Aucun étudiant à exporter pour ce groupe.', 'error');
+          return;
+        }
+
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const pageW = 210;
+        const pageH = 297;
+        const margin = 15;
+        const contentW = pageW - margin * 2;
+        const isSg = ev.mode === 'subgroup';
+        const totalCoef = ev.competencies.reduce((acc, c) => acc + (Number(c.coef) || 0), 0);
+
+        const gradeColors = {
+          A: { bg: [5, 150, 105], fg: [255, 255, 255] },
+          B: { bg: [22, 163, 74], fg: [255, 255, 255] },
+          C: { bg: [217, 119, 6], fg: [255, 255, 255] },
+          D: { bg: [234, 88, 12], fg: [255, 255, 255] },
+          E: { bg: [225, 29, 72], fg: [255, 255, 255] },
+        };
+
+        targetStudents.forEach((stu, pageIdx) => {
+          if (pageIdx > 0) doc.addPage();
+          let y = margin;
+
+          // Bandeau supérieur
+          doc.setFillColor(15, 118, 110);
+          doc.roundedRect(margin, y, contentW, 22, 3, 3, 'F');
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(13);
+          doc.setTextColor(255, 255, 255);
+          const titleLines = doc.splitTextToSize(pdfSafeText(ev.title), contentW - 52);
+          doc.text(titleLines[0] || 'Evaluation TP', margin + 5, y + 9);
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(9);
+          doc.setTextColor(204, 251, 241);
+          doc.text(pdfSafeText(`Fiche individuelle d'évaluation • ${new Date().toLocaleDateString('fr-FR')}`), margin + 5, y + 16.5);
+
+          // Encadré Note finale
+          const score = computeStudentScore(ev, stu);
+          doc.setFillColor(255, 255, 255);
+          doc.roundedRect(pageW - margin - 42, y + 3, 38, 16, 2.5, 2.5, 'F');
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.5);
+          doc.setTextColor(100, 116, 139);
+          doc.text('NOTE FINALE', pageW - margin - 23, y + 8, { align: 'center' });
+
+          doc.setFontSize(12);
+          if (score !== null) {
+            doc.setTextColor(15, 118, 110);
+            doc.text(pdfSafeText(`${formatScoreFr(score)} / ${ev.settings.maxScore}`), pageW - margin - 23, y + 15.5, { align: 'center' });
+          } else {
+            doc.setTextColor(148, 163, 184);
+            doc.text('Non finalisée', pageW - margin - 23, y + 15.5, { align: 'center' });
+          }
+
+          y += 28;
+
+          // Cartouche identité étudiant
+          doc.setFillColor(248, 250, 252);
+          doc.setDrawColor(226, 232, 240);
+          doc.setLineWidth(0.3);
+          doc.roundedRect(margin, y, contentW, 18, 3, 3, 'FD');
+
+          let primaryIdText = stu.name;
+          let secondaryIdText = '';
+          if (idMode === 'number') {
+            primaryIdText = stu.studentNumber ? `Étudiant n° ${stu.studentNumber}` : 'Étudiant (numéro non renseigné)';
+          } else if (idMode === 'both') {
+            primaryIdText = stu.name;
+            secondaryIdText = stu.studentNumber ? `N° étudiant : ${stu.studentNumber}` : '';
+          }
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(12);
+          doc.setTextColor(15, 23, 42);
+          doc.text(pdfSafeText(primaryIdText), margin + 5, y + 7.5);
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(9.5);
+          doc.setTextColor(71, 85, 105);
+          const metaParts = [`Groupe : ${stu.group}`];
+          if (isSg && stu.subgroup) metaParts.push(`Sous-groupe : ${stu.subgroup}`);
+          if (secondaryIdText) metaParts.push(secondaryIdText);
+          doc.text(pdfSafeText(metaParts.join('   •   ')), margin + 5, y + 14);
+
+          y += 24;
+
+          const bottomLimit = pageH - 16;
+          const sgKey = getSubgroupKey(stu);
+
+          const drawCompSection = (sectionTitle, comps) => {
+            if (!comps.length) return;
+            if (sectionTitle) {
+              doc.setFont('helvetica', 'bold');
+              doc.setFontSize(9.5);
+              doc.setTextColor(67, 56, 202);
+              doc.text(pdfSafeText(sectionTitle), margin, y);
+              y += 4;
+            }
+
+            // En-tête du tableau
+            doc.setFillColor(241, 245, 249);
+            doc.rect(margin, y, contentW, 7.5, 'F');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8.5);
+            doc.setTextColor(71, 85, 105);
+            doc.text('Compétence', margin + 3, y + 5.2);
+            doc.text('Coeff / Poids', pageW - margin - 46, y + 5.2, { align: 'center' });
+            doc.text('Niveau', pageW - margin - 13, y + 5.2, { align: 'center' });
+            y += 7.5;
+
+            for (const comp of comps) {
+              if (y >= bottomLimit - 12) break;
+              const compLines = doc.splitTextToSize(pdfSafeText(comp.name), contentW - 68);
+              const rowH = Math.max(9.5, compLines.length * 4.5 + 4);
+
+              doc.setDrawColor(226, 232, 240);
+              doc.setLineWidth(0.25);
+              doc.line(margin, y + rowH, pageW - margin, y + rowH);
+
+              doc.setFont('helvetica', 'normal');
+              doc.setFontSize(9.5);
+              doc.setTextColor(30, 41, 59);
+              doc.text(compLines, margin + 3, y + 5.8);
+
+              const weightPct = totalCoef > 0 ? Math.round(((Number(comp.coef) || 0) / totalCoef) * 100) : 0;
+              doc.setFontSize(8.5);
+              doc.setTextColor(100, 116, 139);
+              doc.text(pdfSafeText(`${formatScoreFr(comp.coef)} (${weightPct}%)`), pageW - margin - 46, y + 5.8, { align: 'center' });
+
+              const letter = stu.grades[comp.id];
+              if (letter && gradeColors[letter]) {
+                const col = gradeColors[letter];
+                doc.setFillColor(...col.bg);
+                doc.roundedRect(pageW - margin - 19, y + (rowH - 6.5) / 2, 12, 6.5, 1.5, 1.5, 'F');
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(9.5);
+                doc.setTextColor(...col.fg);
+                doc.text(letter, pageW - margin - 13, y + (rowH - 6.5) / 2 + 4.7, { align: 'center' });
+              } else {
+                doc.setFont('helvetica', 'normal');
+                doc.setFontSize(9.5);
+                doc.setTextColor(148, 163, 184);
+                doc.text('—', pageW - margin - 13, y + 5.8, { align: 'center' });
+              }
+
+              y += rowH;
+            }
+            y += 4;
+          };
+
+          const drawAdjustmentBox = (baseLabel, ptsRaw, commentRaw, defaultBonusText, defaultMalusText) => {
+            const pts = Number(ptsRaw) || 0;
+            const com = (commentRaw || '').trim();
+            if (pts === 0 && !com) return;
+            if (y >= bottomLimit - 16) return;
+
+            const isBonus = pts > 0;
+            const suffix = pts !== 0
+              ? ` (${formatSignedPointsFr(pts)} pt${Math.abs(pts) > 1 ? 's' : ''})`
+              : '';
+            const defaultText = isBonus ? defaultBonusText : (pts < 0 ? defaultMalusText : 'Ajustement de points.');
+            const text = com || defaultText;
+
+            const lines = doc.splitTextToSize(pdfSafeText(text), contentW - 10);
+            const maxLines = Math.max(1, Math.floor((bottomLimit - y - 10) / 4.6));
+            const clipped = lines.slice(0, maxLines);
+            const boxH = 10 + clipped.length * 4.6;
+
+            if (isBonus) {
+              doc.setFillColor(236, 253, 245);
+              doc.setDrawColor(110, 231, 183);
+            } else {
+              doc.setFillColor(255, 241, 242);
+              doc.setDrawColor(253, 164, 175);
+            }
+            doc.setLineWidth(0.3);
+            doc.roundedRect(margin, y, contentW, boxH, 3, 3, 'FD');
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(9);
+            if (isBonus) {
+              doc.setTextColor(4, 120, 87);
+            } else {
+              doc.setTextColor(190, 18, 60);
+            }
+            doc.text(pdfSafeText(`${baseLabel}${suffix}`), margin + 5, y + 6);
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(9.5);
+            doc.setTextColor(30, 41, 59);
+            doc.text(clipped, margin + 5, y + 11.5);
+
+            y += boxH + 4;
+          };
+
+          const drawRemarkBox = (label, rawText) => {
+            const text = (rawText || '').trim();
+            if (!text) return;
+            if (y >= bottomLimit - 16) return;
+
+            const lines = doc.splitTextToSize(pdfSafeText(text), contentW - 10);
+            const maxLines = Math.max(1, Math.floor((bottomLimit - y - 10) / 4.6));
+            const clipped = lines.slice(0, maxLines);
+            const boxH = 10 + clipped.length * 4.6;
+
+            doc.setFillColor(248, 250, 252);
+            doc.setDrawColor(203, 213, 225);
+            doc.setLineWidth(0.3);
+            doc.roundedRect(margin, y, contentW, boxH, 3, 3, 'FD');
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(9);
+            doc.setTextColor(71, 85, 105);
+            doc.text(pdfSafeText(label), margin + 5, y + 6);
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(9.5);
+            doc.setTextColor(30, 41, 59);
+            doc.text(clipped, margin + 5, y + 11.5);
+
+            y += boxH + 4;
+          };
+
+          if (isSg) {
+            drawCompSection('PARTIE COLLECTIVE', ev.competencies.filter((c) => c.scope === 'collective'));
+            const colMalus = (ev.subgroupMalus && ev.subgroupMalus[sgKey]) || { points: 0, comment: '' };
+            drawAdjustmentBox(
+              'Bonus / Malus collectif',
+              colMalus.points,
+              colMalus.comment,
+              'Points ajoutés sur la partie collective.',
+              'Points retirés sur la partie collective.'
+            );
+            drawRemarkBox('Remarque collective', (ev.subgroupNotes && ev.subgroupNotes[sgKey]) || '');
+
+            y += 2;
+            drawCompSection('PARTIE INDIVIDUELLE', ev.competencies.filter((c) => c.scope !== 'collective'));
+            drawAdjustmentBox(
+              'Bonus / Malus individuel',
+              stu.malus,
+              stu.malusComment,
+              'Points ajoutés sur la note individuelle.',
+              'Points retirés sur la note individuelle.'
+            );
+            drawRemarkBox('Remarque individuelle', stu.note || '');
+          } else {
+            drawCompSection('', ev.competencies);
+            drawAdjustmentBox(
+              'Bonus / Malus',
+              stu.malus,
+              stu.malusComment,
+              'Points ajoutés sur la note finale.',
+              'Points retirés sur la note finale.'
+            );
+            drawRemarkBox('Remarque', stu.note || '');
+          }
+        });
+
+        doc.save(`${sanitizeFilename(ev.title)}_Fiches_Individuelles.pdf`);
+        showToast('Fiches individuelles PDF générées !', 'success');
+      }
+
+      // ==================== ÉCOUTEURS D'ÉVÉNEMENTS ====================
+
+      function bindEvents() {
+        // Navigation en-tête
+        el.btnGoHome.addEventListener('click', openDashboard);
+        el.btnHeaderHome.addEventListener('click', openDashboard);
+        el.headerEvalSelect.addEventListener('change', (e) => {
+          const val = e.target.value;
+          if (val === '__DASHBOARD__') {
+            openDashboard();
+          } else {
+            openEvaluation(val);
+          }
+        });
+
+        el.btnNewEvalTop.addEventListener('click', openWizardModal);
+        el.btnEmptyNewEval.addEventListener('click', openWizardModal);
+
+        // Tableau de bord
+        el.btnLoadDemo.addEventListener('click', loadDemoEvaluations);
+        el.btnBackupJson.addEventListener('click', backupAllJson);
+        el.inputRestoreJson.addEventListener('change', (e) => {
+          if (e.target.files?.[0]) {
+            restoreAllJson(e.target.files[0]);
+            e.target.value = '';
+          }
+        });
+
+        // Modale Informations
+        el.btnOpenInfo.addEventListener('click', () => el.infoModal.classList.remove('hidden'));
+        el.btnCloseInfo.addEventListener('click', () => el.infoModal.classList.add('hidden'));
+        el.btnCloseInfoBottom.addEventListener('click', () => el.infoModal.classList.add('hidden'));
+
+        // Délégation clics sur cartes du tableau de bord
+        el.evaluationsGrid.addEventListener('click', (e) => {
+          const openBtn = e.target.closest('[data-open-eval]');
+          if (openBtn) {
+            openEvaluation(openBtn.dataset.openEval);
+            return;
+          }
+          const bilanBtn = e.target.closest('[data-bilan-eval]');
+          if (bilanBtn) {
+            openBilanModal(bilanBtn.dataset.bilanEval);
+            return;
+          }
+          const exportBtn = e.target.closest('[data-export-eval]');
+          if (exportBtn) {
+            openExportModal(exportBtn.dataset.exportEval);
+            return;
+          }
+          const dupBtn = e.target.closest('[data-dup-eval]');
+          if (dupBtn) {
+            const orig = state.evaluations.find((ev) => ev.id === dupBtn.dataset.dupEval);
+            if (orig) {
+              const copy = normalizeEvaluation({
+                ...JSON.parse(JSON.stringify(orig)),
+                id: generateId('eval'),
+                title: `${orig.title} (copie)`,
+                updatedAt: new Date().toISOString(),
+              });
+              state.evaluations.unshift(copy);
+              saveState();
+              renderApp();
+              showToast('Évaluation dupliquée.', 'success');
+            }
+            return;
+          }
+          const delBtn = e.target.closest('[data-del-eval]');
+          if (delBtn) {
+            const targetEv = state.evaluations.find((ev) => ev.id === delBtn.dataset.delEval);
+            if (!targetEv) return;
+            openConfirm(
+              'Supprimer cette évaluation ?',
+              `Voulez-vous vraiment supprimer « ${targetEv.title} » ? Cette action est irréversible.`,
+              () => {
+                state.evaluations = state.evaluations.filter((ev) => ev.id !== targetEv.id);
+                if (state.activeEvalId === targetEv.id) state.activeEvalId = null;
+                saveState();
+                renderApp();
+                showToast('Évaluation supprimée.', 'info');
+              }
+            );
+          }
+        });
+
+        // Filtres et modes de la vue évaluation
+        el.groupFilterSelect.addEventListener('change', (e) => {
+          state.selectedGroup = e.target.value;
+          const ev = getActiveEvaluation();
+          if (ev) renderEvaluationView(ev);
+        });
+
+        el.searchStudentInput.addEventListener('input', (e) => {
+          state.searchQuery = e.target.value;
+          const ev = getActiveEvaluation();
+          if (ev) renderEvaluationView(ev);
+        });
+
+        el.btnModeByStudent.addEventListener('click', () => {
+          state.indivDisplayMode = 'student';
+          const ev = getActiveEvaluation();
+          if (ev) renderEvaluationView(ev);
+        });
+
+        el.btnModeByCompetency.addEventListener('click', () => {
+          state.indivDisplayMode = 'competency';
+          const ev = getActiveEvaluation();
+          if (ev) renderEvaluationView(ev);
+        });
+
+        el.activeCompetencySelect.addEventListener('change', (e) => {
+          state.selectedCompetencyIdx = Number(e.target.value) || 0;
+          const ev = getActiveEvaluation();
+          if (ev) renderEvaluationView(ev);
+        });
+
+        el.btnPrevCompetency.addEventListener('click', () => {
+          const ev = getActiveEvaluation();
+          if (!ev || !ev.competencies.length) return;
+          state.selectedCompetencyIdx =
+            (state.selectedCompetencyIdx - 1 + ev.competencies.length) % ev.competencies.length;
+          renderEvaluationView(ev);
+        });
+
+        el.btnNextCompetency.addEventListener('click', () => {
+          const ev = getActiveEvaluation();
+          if (!ev || !ev.competencies.length) return;
+          state.selectedCompetencyIdx = (state.selectedCompetencyIdx + 1) % ev.competencies.length;
+          renderEvaluationView(ev);
+        });
+
+        // Clics dans la liste principale (ouverture fiche étudiant, sous-groupe, ou saisie rapide par compétence)
+        el.evaluationItemsList.addEventListener('click', (e) => {
+          const quickBtn = e.target.closest('[data-quick-grade-stu]');
+          if (quickBtn) {
+            const ev = getActiveEvaluation();
+            if (!ev) return;
+            const stu = ev.students.find((s) => s.id === quickBtn.dataset.quickGradeStu);
+            const compId = quickBtn.dataset.quickGradeComp;
+            const val = quickBtn.dataset.quickGradeVal;
+            if (stu && compId) {
+              if (stu.grades[compId] === val) {
+                delete stu.grades[compId];
+              } else {
+                stu.grades[compId] = val;
+              }
+              touchEvaluation(ev);
+              renderEvaluationView(ev);
+            }
+            return;
+          }
+
+          const stuBtn = e.target.closest('[data-open-student]');
+          if (stuBtn) {
+            openStudentModal(stuBtn.dataset.openStudent);
+            return;
+          }
+
+          const sgBtn = e.target.closest('[data-open-subgroup]');
+          if (sgBtn) {
+            openSubgroupModal(sgBtn.dataset.openSubgroup);
+          }
+        });
+
+        // Assistant création
+        el.btnCloseWizard.addEventListener('click', closeWizardModal);
+        el.btnWizModeIndiv.addEventListener('click', () => {
+          wizardDraft.mode = 'individual';
+          updateWizardModeButtons();
+        });
+        el.btnWizModeSubgroup.addEventListener('click', () => {
+          wizardDraft.mode = 'subgroup';
+          updateWizardModeButtons();
+        });
+        el.btnDownloadTemplate.addEventListener('click', downloadTemplateXlsx);
+        el.wizFileInput.addEventListener('change', (e) => {
+          if (e.target.files?.[0]) {
+            handleSpreadsheetFile(e.target.files[0]);
+          }
+        });
+        el.btnWizBack.addEventListener('click', () => {
+          el.wizardStep2.classList.add('hidden');
+          el.wizardStep1.classList.remove('hidden');
+          el.btnWizBack.classList.add('hidden');
+          el.btnWizCreate.classList.add('hidden');
+          el.wizardStepBadge.textContent = 'Étape 1 / 2';
+          el.wizardTitle.textContent = 'Nouvelle évaluation de TP';
+        });
+        el.btnWizCreate.addEventListener('click', createEvaluationFromWizard);
+
+        el.wizCompetenciesList.addEventListener('click', (e) => {
+          const coefBtn = e.target.closest('[data-comp-coef-idx]');
+          if (coefBtn) {
+            const idx = Number(coefBtn.dataset.compCoefIdx);
+            const delta = Number(coefBtn.dataset.compCoefDelta);
+            const comp = wizardDraft.competencies[idx];
+            if (comp) {
+              comp.coef = Math.max(0.5, (Number(comp.coef) || 1) + delta);
+              renderCompetenciesConfigList(
+                el.wizCompetenciesList,
+                wizardDraft.competencies,
+                wizardDraft.mode === 'subgroup',
+                el.wizSplitSummary
+              );
+            }
+            return;
+          }
+          const scopeBtn = e.target.closest('[data-comp-scope-idx]');
+          if (scopeBtn) {
+            const idx = Number(scopeBtn.dataset.compScopeIdx);
+            const val = scopeBtn.dataset.compScopeVal;
+            const comp = wizardDraft.competencies[idx];
+            if (comp) {
+              comp.scope = val;
+              renderCompetenciesConfigList(
+                el.wizCompetenciesList,
+                wizardDraft.competencies,
+                wizardDraft.mode === 'subgroup',
+                el.wizSplitSummary
+              );
+            }
+          }
+        });
+
+        // Modale Étudiant individuel
+        el.btnCloseStudentModal.addEventListener('click', closeStudentModal);
+        el.stuModalCompetencies.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-stu-grade-comp]');
+          if (!btn) return;
+          const ev = getActiveEvaluation();
+          const stu = ev?.students.find((s) => s.id === currentStudentId);
+          if (!stu) return;
+          const compId = btn.dataset.stuGradeComp;
+          const val = btn.dataset.stuGradeVal;
+          if (stu.grades[compId] === val) {
+            delete stu.grades[compId];
+          } else {
+            stu.grades[compId] = val;
+          }
+          touchEvaluation(ev);
+          renderStudentModal();
+        });
+
+        el.btnStuMalusMinus.addEventListener('click', () => {
+          const ev = getActiveEvaluation();
+          const stu = ev?.students.find((s) => s.id === currentStudentId);
+          if (!stu) return;
+          stu.malus = roundToHalf((Number(stu.malus) || 0) - 0.5);
+          touchEvaluation(ev);
+          renderStudentModal();
+        });
+
+        el.btnStuMalusPlus.addEventListener('click', () => {
+          const ev = getActiveEvaluation();
+          const stu = ev?.students.find((s) => s.id === currentStudentId);
+          if (!stu) return;
+          stu.malus = roundToHalf((Number(stu.malus) || 0) + 0.5);
+          touchEvaluation(ev);
+          renderStudentModal();
+        });
+
+        el.stuModalMalusInput.addEventListener('input', (e) => {
+          const ev = getActiveEvaluation();
+          const stu = ev?.students.find((s) => s.id === currentStudentId);
+          if (!stu) return;
+          stu.malus = Number(e.target.value) || 0;
+          touchEvaluation(ev);
+          const score = computeStudentScore(ev, stu);
+          el.stuModalScore.textContent = score !== null ? `${formatScoreFr(score)} / ${ev.settings.maxScore}` : '—';
+        });
+
+        el.stuModalMalusComment.addEventListener('input', (e) => {
+          const ev = getActiveEvaluation();
+          const stu = ev?.students.find((s) => s.id === currentStudentId);
+          if (!stu) return;
+          stu.malusComment = e.target.value;
+          touchEvaluation(ev);
+        });
+
+        el.stuModalNote.addEventListener('input', (e) => {
+          const ev = getActiveEvaluation();
+          const stu = ev?.students.find((s) => s.id === currentStudentId);
+          if (!stu) return;
+          stu.note = e.target.value;
+          touchEvaluation(ev);
+        });
+
+        el.btnPrevStudent.addEventListener('click', () => {
+          const ev = getActiveEvaluation();
+          if (!ev) return;
+          const filtered = getFilteredStudents(ev);
+          const idx = filtered.findIndex((s) => s.id === currentStudentId);
+          if (idx > 0) {
+            currentStudentId = filtered[idx - 1].id;
+            renderStudentModal();
+          }
+        });
+
+        el.btnNextStudent.addEventListener('click', () => {
+          const ev = getActiveEvaluation();
+          if (!ev) return;
+          const filtered = getFilteredStudents(ev);
+          const idx = filtered.findIndex((s) => s.id === currentStudentId);
+          if (idx !== -1 && idx < filtered.length - 1) {
+            currentStudentId = filtered[idx + 1].id;
+            renderStudentModal();
+          }
+        });
+
+        // Modale Sous-groupe
+        el.btnCloseSubgroupModal.addEventListener('click', closeSubgroupModal);
+
+        el.sgModalCollectiveList.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-sg-col-comp]');
+          if (!btn) return;
+          const ev = getActiveEvaluation();
+          if (!ev) return;
+          const compId = btn.dataset.sgColComp;
+          const val = btn.dataset.sgColVal;
+          const members = ev.students.filter((s) => getSubgroupKey(s) === currentSubgroupKey);
+          const alreadySelected = members[0]?.grades[compId] === val;
+
+          for (const m of members) {
+            if (alreadySelected) {
+              delete m.grades[compId];
+            } else {
+              m.grades[compId] = val;
+            }
+          }
+          touchEvaluation(ev);
+          renderSubgroupModal();
+        });
+
+        el.sgModalIndividualList.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-sg-ind-stu]');
+          if (!btn) return;
+          const ev = getActiveEvaluation();
+          const stu = ev?.students.find((s) => s.id === btn.dataset.sgIndStu);
+          if (!stu) return;
+          const compId = btn.dataset.sgIndComp;
+          const val = btn.dataset.sgIndVal;
+          if (stu.grades[compId] === val) {
+            delete stu.grades[compId];
+          } else {
+            stu.grades[compId] = val;
+          }
+          touchEvaluation(ev);
+          renderSubgroupModal();
+        });
+
+        // Bonus/malus collectif & remarque collective
+        const updateSgColMalus = (newPoints) => {
+          const ev = getActiveEvaluation();
+          if (!ev || !currentSubgroupKey) return;
+          if (!ev.subgroupMalus) ev.subgroupMalus = {};
+          if (!ev.subgroupMalus[currentSubgroupKey]) {
+            ev.subgroupMalus[currentSubgroupKey] = { points: 0, comment: '' };
+          }
+          ev.subgroupMalus[currentSubgroupKey].points = newPoints;
+          touchEvaluation(ev);
+          renderSubgroupModal();
+        };
+
+        el.btnSgColMalusMinus.addEventListener('click', () => {
+          const ev = getActiveEvaluation();
+          const cur = Number(ev?.subgroupMalus?.[currentSubgroupKey]?.points) || 0;
+          updateSgColMalus(roundToHalf(cur - 0.5));
+        });
+
+        el.btnSgColMalusPlus.addEventListener('click', () => {
+          const ev = getActiveEvaluation();
+          const cur = Number(ev?.subgroupMalus?.[currentSubgroupKey]?.points) || 0;
+          updateSgColMalus(roundToHalf(cur + 0.5));
+        });
+
+        el.sgColMalusInput.addEventListener('input', (e) => {
+          const ev = getActiveEvaluation();
+          if (!ev || !currentSubgroupKey) return;
+          if (!ev.subgroupMalus) ev.subgroupMalus = {};
+          if (!ev.subgroupMalus[currentSubgroupKey]) {
+            ev.subgroupMalus[currentSubgroupKey] = { points: 0, comment: '' };
+          }
+          ev.subgroupMalus[currentSubgroupKey].points = Number(e.target.value) || 0;
+          touchEvaluation(ev);
+        });
+
+        el.sgColMalusComment.addEventListener('input', (e) => {
+          const ev = getActiveEvaluation();
+          if (!ev || !currentSubgroupKey) return;
+          if (!ev.subgroupMalus) ev.subgroupMalus = {};
+          if (!ev.subgroupMalus[currentSubgroupKey]) {
+            ev.subgroupMalus[currentSubgroupKey] = { points: 0, comment: '' };
+          }
+          ev.subgroupMalus[currentSubgroupKey].comment = e.target.value;
+          touchEvaluation(ev);
+        });
+
+        el.sgModalNote.addEventListener('input', (e) => {
+          const ev = getActiveEvaluation();
+          if (!ev || !currentSubgroupKey) return;
+          if (!ev.subgroupNotes) ev.subgroupNotes = {};
+          ev.subgroupNotes[currentSubgroupKey] = e.target.value;
+          touchEvaluation(ev);
+        });
+
+        // Réorganisation de l'ordre des étudiants dans le sous-groupe
+        el.btnToggleSgReorder.addEventListener('click', () => {
+          el.sgReorderPanel.classList.toggle('hidden');
+        });
+        el.btnCloseSgReorder.addEventListener('click', () => {
+          el.sgReorderPanel.classList.add('hidden');
+        });
+        el.sgReorderList.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-sg-move-stu]');
+          if (!btn) return;
+          moveSubgroupMember(btn.dataset.sgMoveStu, Number(btn.dataset.sgMoveDir));
+        });
+
+        // Remarques individuelles en sous-groupe
+        el.sgModalIndivNotesList.addEventListener('input', (e) => {
+          const inp = e.target.closest('[data-sg-ind-note-stu]');
+          if (!inp) return;
+          const ev = getActiveEvaluation();
+          const stu = ev?.students.find((s) => s.id === inp.dataset.sgIndNoteStu);
+          if (!stu) return;
+          stu.note = inp.value;
+          touchEvaluation(ev);
+        });
+
+        // Bonus/malus individuels en sous-groupe
+        el.sgModalIndivMalusList.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-sg-ind-malus-btn]');
+          if (!btn) return;
+          const ev = getActiveEvaluation();
+          const stu = ev?.students.find((s) => s.id === btn.dataset.sgIndMalusBtn);
+          if (!stu) return;
+          stu.malus = roundToHalf((Number(stu.malus) || 0) + Number(btn.dataset.delta));
+          touchEvaluation(ev);
+          renderSubgroupModal();
+        });
+
+        el.sgModalIndivMalusList.addEventListener('input', (e) => {
+          const inp = e.target.closest('[data-sg-ind-malus-input]');
+          if (inp) {
+            const ev = getActiveEvaluation();
+            const stu = ev?.students.find((s) => s.id === inp.dataset.sgIndMalusInput);
+            if (!stu) return;
+            stu.malus = Number(inp.value) || 0;
+            touchEvaluation(ev);
+            return;
+          }
+          const comInp = e.target.closest('[data-sg-ind-malus-comment]');
+          if (comInp) {
+            const ev = getActiveEvaluation();
+            const stu = ev?.students.find((s) => s.id === comInp.dataset.sgIndMalusComment);
+            if (!stu) return;
+            stu.malusComment = comInp.value;
+            touchEvaluation(ev);
+          }
+        });
+
+        el.btnPrevSubgroup.addEventListener('click', () => {
+          const ev = getActiveEvaluation();
+          if (!ev) return;
+          const filtered = getFilteredStudents(ev);
+          const list = buildSubgroupsList(ev, filtered.length ? filtered : ev.students);
+          const idx = list.findIndex((g) => g.key === currentSubgroupKey);
+          if (idx > 0) {
+            currentSubgroupKey = list[idx - 1].key;
+            renderSubgroupModal();
+          }
+        });
+
+        el.btnNextSubgroup.addEventListener('click', () => {
+          const ev = getActiveEvaluation();
+          if (!ev) return;
+          const filtered = getFilteredStudents(ev);
+          const list = buildSubgroupsList(ev, filtered.length ? filtered : ev.students);
+          const idx = list.findIndex((g) => g.key === currentSubgroupKey);
+          if (idx !== -1 && idx < list.length - 1) {
+            currentSubgroupKey = list[idx + 1].key;
+            renderSubgroupModal();
+          }
+        });
+
+        // Modale Paramètres
+        el.btnOpenSettings.addEventListener('click', openSettingsModal);
+        el.btnCloseSettings.addEventListener('click', closeSettingsModal);
+        el.btnCancelSettings.addEventListener('click', closeSettingsModal);
+        el.btnSaveSettings.addEventListener('click', saveSettingsFromModal);
+
+        el.btnAddSettingCompetency.addEventListener('click', () => {
+          if (!settingsDraft) return;
+          const nextNum = settingsDraft.competencies.length + 1;
+          settingsDraft.competencies.push({
+            id: generateId('comp'),
+            name: `Nouvelle compétence ${nextNum}`,
+            coef: 1,
+            scope: 'individual',
+          });
+          renderCompetenciesConfigList(
+            el.setCompetenciesList,
+            settingsDraft.competencies,
+            settingsDraft.mode === 'subgroup',
+            el.setSplitSummary,
+            { editable: true }
+          );
+          const inputs = el.setCompetenciesList.querySelectorAll('[data-comp-name-idx]');
+          const lastInput = inputs[inputs.length - 1];
+          if (lastInput) {
+            lastInput.focus();
+            lastInput.select();
+          }
+        });
+
+        el.setCompetenciesList.addEventListener('input', (e) => {
+          if (!settingsDraft) return;
+          const nameInp = e.target.closest('[data-comp-name-idx]');
+          if (nameInp) {
+            const idx = Number(nameInp.dataset.compNameIdx);
+            if (settingsDraft.competencies[idx]) {
+              settingsDraft.competencies[idx].name = nameInp.value;
+            }
+          }
+        });
+
+        el.setCompetenciesList.addEventListener('click', (e) => {
+          if (!settingsDraft) return;
+          const delBtn = e.target.closest('[data-comp-del-idx]');
+          if (delBtn) {
+            if (settingsDraft.competencies.length <= 1) return;
+            const idx = Number(delBtn.dataset.compDelIdx);
+            settingsDraft.competencies.splice(idx, 1);
+            renderCompetenciesConfigList(
+              el.setCompetenciesList,
+              settingsDraft.competencies,
+              settingsDraft.mode === 'subgroup',
+              el.setSplitSummary,
+              { editable: true }
+            );
+            return;
+          }
+          const coefBtn = e.target.closest('[data-comp-coef-idx]');
+          if (coefBtn) {
+            const idx = Number(coefBtn.dataset.compCoefIdx);
+            const delta = Number(coefBtn.dataset.compCoefDelta);
+            const comp = settingsDraft.competencies[idx];
+            if (comp) {
+              comp.coef = Math.max(0.5, (Number(comp.coef) || 1) + delta);
+              renderCompetenciesConfigList(
+                el.setCompetenciesList,
+                settingsDraft.competencies,
+                settingsDraft.mode === 'subgroup',
+                el.setSplitSummary,
+                { editable: true }
+              );
+            }
+            return;
+          }
+          const scopeBtn = e.target.closest('[data-comp-scope-idx]');
+          if (scopeBtn) {
+            const idx = Number(scopeBtn.dataset.compScopeIdx);
+            const val = scopeBtn.dataset.compScopeVal;
+            const comp = settingsDraft.competencies[idx];
+            if (comp) {
+              comp.scope = val;
+              renderCompetenciesConfigList(
+                el.setCompetenciesList,
+                settingsDraft.competencies,
+                settingsDraft.mode === 'subgroup',
+                el.setSplitSummary,
+                { editable: true }
+              );
+            }
+          }
+        });
+
+        // Modale Bilan
+        el.btnOpenBilan.addEventListener('click', () => openBilanModal(state.activeEvalId));
+        el.btnCloseBilan.addEventListener('click', () => el.bilanModal.classList.add('hidden'));
+        el.bilanGroupFilter.addEventListener('change', renderBilanContent);
+
+        // Modale Export
+        el.btnOpenExport.addEventListener('click', () => openExportModal(state.activeEvalId));
+        el.btnCloseExport.addEventListener('click', () => el.exportModal.classList.add('hidden'));
+        el.btnExportXlsx.addEventListener('click', exportEvaluationXlsx);
+        el.btnExportCsv.addEventListener('click', exportEvaluationCsv);
+        el.btnExportPdf.addEventListener('click', exportEvaluationPdf);
+
+        // Modale Confirmation
+        el.btnConfirmCancel.addEventListener('click', closeConfirm);
+        el.btnConfirmOk.addEventListener('click', () => {
+          const fn = confirmCallback;
+          closeConfirm();
+          if (typeof fn === 'function') fn();
+        });
+      }
+
+      // ==================== INITIALISATION ====================
+
+      loadState();
+      bindEvents();
+      renderApp();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "name": "ÉvalTP_bis",
+  "description": "Évaluation de TP par compétences — gestion des évaluations individuelles et par sous-groupes, calcul de notes, bilan et exports Excel, CSV et PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
