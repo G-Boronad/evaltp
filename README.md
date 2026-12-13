@@ -87,7 +87,6 @@ Les fichiers statiques prêts à déployer sont générés dans le dossier `dist
    ```bash
    npm install
    npm run build
-   rm -rf pb_public && cp -r dist pb_public
    ```
 2. **Lancer PocketBase avec Docker** :
    ```bash
