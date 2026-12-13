@@ -17,6 +17,7 @@ export const state = {
   sharedEvalId: null,
   colleagueName: '',
   colleagueSubmitted: false,
+  colleagueBaseline: null,
 
   evaluations: [],
   activeEvalId: null,

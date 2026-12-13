@@ -51,7 +51,6 @@ function renderHeader() {
   const btnNewEvalTop = document.getElementById('btnNewEvalTop');
   const headerUserWrap = document.getElementById('headerUserWrap');
   const headerUserName = document.getElementById('headerUserName');
-  const btnSwitchToPb = document.getElementById('btnSwitchToPb');
   const btnLogout = document.getElementById('btnLogout');
   const saveIndicatorText = document.getElementById('saveIndicatorText');
 
@@ -99,18 +98,17 @@ function renderHeader() {
   }
 
   headerUserWrap?.classList.remove('hidden');
+  btnLogout?.classList.remove('hidden');
   if (isPocketBaseMode() && state.currentUser) {
     if (headerUserName) {
       headerUserName.textContent = state.currentUser.name || state.currentUser.email;
     }
-    btnSwitchToPb?.classList.add('hidden');
-    btnLogout?.classList.remove('hidden');
+    if (btnLogout) btnLogout.title = 'Se déconnecter';
   } else {
     if (headerUserName) {
       headerUserName.textContent = 'Mode local';
     }
-    btnSwitchToPb?.classList.remove('hidden');
-    btnLogout?.classList.add('hidden');
+    if (btnLogout) btnLogout.title = 'Quitter le mode local';
   }
 }
 
@@ -199,21 +197,18 @@ function enterTeacherLocalMode() {
 }
 
 function handleLogout() {
-  logoutTeacher();
+  const wasConnected = isPocketBaseMode() && Boolean(state.currentUser);
+  if (wasConnected) {
+    logoutTeacher();
+  }
   state.currentUser = null;
   state.backendMode = 'pocketbase';
   state.appMode = 'auth';
   resetEvaluationsState();
   renderApp();
-  showToast('Déconnecté.', 'info');
-}
-
-function handleSwitchToPocketBase() {
-  state.backendMode = 'pocketbase';
-  state.appMode = 'auth';
-  state.currentUser = null;
-  resetEvaluationsState();
-  renderApp();
+  if (wasConnected) {
+    showToast('Déconnecté.', 'info');
+  }
 }
 
 async function loadColleagueSharedEvaluation(evalId) {
@@ -238,6 +233,7 @@ async function loadColleagueSharedEvaluation(evalId) {
   try {
     const sharedEv = await fetchSharedEvaluation(evalId);
     state.backendMode = 'pocketbase';
+    state.colleagueBaseline = deepClone(sharedEv);
     state.evaluations = [sharedEv];
     setActiveEvaluation(sharedEv.id);
     renderApp();
@@ -247,6 +243,7 @@ async function loadColleagueSharedEvaluation(evalId) {
     const localEv = localLoaded.evaluations.find((e) => e.id === evalId && e.isActive);
     if (localEv) {
       state.backendMode = 'local';
+      state.colleagueBaseline = deepClone(localEv);
       state.evaluations = [deepClone(localEv)];
       setActiveEvaluation(localEv.id);
       renderApp();
@@ -279,6 +276,7 @@ function startColleaguePreviewFromTeacher(evalId) {
   state.sharedEvalId = ev.id;
   state.colleagueSubmitted = false;
   state.colleagueName = '';
+  state.colleagueBaseline = deepClone(ev);
   state.evaluations = [deepClone(ev)];
   setActiveEvaluation(ev.id);
   renderApp();
@@ -293,6 +291,7 @@ function exitColleaguePreview() {
   state.activeEvalId = teacherPreviewSnapshot.activeEvalId;
   state.sharedEvalId = null;
   state.colleagueSubmitted = false;
+  state.colleagueBaseline = null;
   teacherPreviewSnapshot = null;
   renderApp();
 }
@@ -319,16 +318,20 @@ async function handleSubmitColleagueEvaluation() {
   }
 
   try {
+    let submittedCount = 0;
     if (isPocketBaseMode() && ev.pbSynced) {
-      await submitColleagueEvaluationInPb(ev, evaluatorName);
+      const created = await submitColleagueEvaluationInPb(ev, evaluatorName, state.colleagueBaseline);
+      submittedCount = Array.isArray(created?.answers?.students) ? created.answers.students.length : 0;
     } else {
-      submitColleagueEvaluationLocally(ev, evaluatorName);
+      const created = submitColleagueEvaluationLocally(ev, evaluatorName, state.colleagueBaseline);
+      submittedCount = Array.isArray(created?.answers?.students) ? created.answers.students.length : 0;
     }
 
     state.colleagueSubmitted = true;
     const confirmText = document.getElementById('colleagueConfirmText');
     if (confirmText) {
-      confirmText.textContent = `Merci ${evaluatorName} ! Vos évaluations ont bien été envoyées à l'enseignant responsable.`;
+      const detail = submittedCount > 0 ? ` (${submittedCount} étudiant(s) modifié(s) transmis)` : '';
+      confirmText.textContent = `Merci ${evaluatorName} ! Vos évaluations${detail} ont bien été envoyées à l'enseignant responsable.`;
     }
     renderEvaluationView(ev);
     showToast('Évaluations envoyées avec succès !', 'success');
@@ -352,7 +355,6 @@ function bindGlobalEvents() {
   document.getElementById('btnHeaderHome')?.addEventListener('click', openDashboard);
   document.getElementById('btnNewEvalTop')?.addEventListener('click', openWizardModal);
   document.getElementById('btnLogout')?.addEventListener('click', handleLogout);
-  document.getElementById('btnSwitchToPb')?.addEventListener('click', handleSwitchToPocketBase);
   document.getElementById('btnExitColleaguePreview')?.addEventListener('click', exitColleaguePreview);
 
   document.getElementById('btnRetrySharedEval')?.addEventListener('click', () => {

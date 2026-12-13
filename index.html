@@ -83,14 +83,6 @@
         <div id="headerUserWrap" class="hidden flex items-center gap-1.5 pl-1.5 border-l border-slate-200">
           <span id="headerUserName" class="hidden lg:inline-block max-w-[140px] truncate text-xs font-semibold text-slate-700"></span>
           <button
-            id="btnSwitchToPb"
-            type="button"
-            class="hidden px-2.5 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition"
-            title="Se connecter à un serveur PocketBase"
-          >
-            PocketBase
-          </button>
-          <button
             id="btnLogout"
             type="button"
             title="Se déconnecter"
@@ -106,7 +98,7 @@
   </header>
 
   <!-- ==================== ZONE DE NOTIFICATION (TOAST) ==================== -->
-  <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-50 flex flex-col gap-2 pointer-events-none"></div>
+  <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-[70] flex flex-col gap-2 pointer-events-none"></div>
 
   <!-- ==================== VUE 0 : CONNEXION / CHOIX DU MODE ==================== -->
   <main id="authView" class="hidden flex-1 max-w-xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 flex flex-col justify-center">
@@ -1460,7 +1452,7 @@
   </div>
 
   <!-- ==================== MODALE 8 : CONFIRMATION PERSONNALISÉE ==================== -->
-  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+  <div id="confirmModal" class="hidden fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
     <div class="bg-white w-full max-w-md rounded-3xl shadow-xl border border-slate-200 p-5 space-y-4">
       <div class="flex items-start gap-3">
         <div class="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
@@ -1594,7 +1586,82 @@
               Actualiser
             </button>
           </div>
+          <!-- Bandeau Annuler la dernière fusion -->
+          <div id="shareUndoBanner" class="hidden rounded-2xl bg-amber-50/90 border border-amber-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div class="min-w-0 space-y-0.5">
+              <div class="text-xs font-extrabold text-amber-950">Dernière fusion enregistrée</div>
+              <p id="shareUndoInfo" class="text-[11px] text-amber-800 leading-snug"></p>
+            </div>
+            <button
+              id="btnUndoLastMerge"
+              type="button"
+              class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs transition shrink-0"
+            >
+              Annuler la dernière fusion
+            </button>
+          </div>
+
           <div id="shareSubmissionsList" class="space-y-2.5"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 10 : APERÇU & RÉSOLUTION DE CONFLITS AVANT FUSION ==================== -->
+  <div id="mergePreviewModal" class="hidden fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="mergePreviewTitle">
+    <div class="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h2 id="mergePreviewTitle" class="text-lg font-extrabold text-slate-900">Vérifier avant fusion</h2>
+          <p id="mergePreviewSubtitle" class="text-xs text-slate-500 truncate">Comparaison avec votre évaluation actuelle</p>
+        </div>
+        <button id="btnCloseMergePreview" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold shrink-0">
+          &times;
+        </button>
+      </div>
+
+      <!-- Barre de synthèse et raccourcis de sélection -->
+      <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+        <div id="mergePreviewSummary" class="text-xs font-semibold text-slate-700"></div>
+        <div id="mergePreviewQuickActions" class="flex items-center gap-1.5">
+          <button
+            id="btnMergeModeSafe"
+            type="button"
+            class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 transition"
+          >
+            Protéger l'existant
+          </button>
+          <button
+            id="btnMergeModeAll"
+            type="button"
+            class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 transition"
+          >
+            Tout sélectionner
+          </button>
+        </div>
+      </div>
+
+      <!-- Liste détaillée des ajouts et conflits -->
+      <div id="mergePreviewContent" class="p-5 overflow-y-auto space-y-4 bg-slate-50/50 flex-1"></div>
+
+      <!-- Pied de modale -->
+      <div class="px-5 py-3.5 border-t border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <p id="mergePreviewFooterInfo" class="text-xs text-slate-500"></p>
+        <div class="flex items-center justify-end gap-2 shrink-0">
+          <button
+            id="btnCancelMergePreview"
+            type="button"
+            class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 transition"
+          >
+            Annuler
+          </button>
+          <button
+            id="btnApplyMergePreview"
+            type="button"
+            class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-teal-600 hover:bg-teal-700 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-xs transition"
+          >
+            Appliquer la fusion
+          </button>
         </div>
       </div>
     </div>

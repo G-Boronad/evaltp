@@ -2,7 +2,9 @@ import PocketBase, { BaseAuthStore } from 'pocketbase';
 import { EVALUATION_MODES, FIXED_SCALE } from '../core/constants.js';
 import { normalizeEvaluation } from '../models/evaluation.js';
 import { markStudentAbsent, markStudentPresent } from '../models/student.js';
+import { computeStudentScore, countStudentEvaluated } from './scoring.js';
 import { computeEvaluationStats } from './statistics.js';
+import { formatDateDayFr, formatScoreFr, formatSignedPointsFr } from '../utils/formatting.js';
 import { isValidGrade, sanitizeIsoDate, sanitizePoints } from '../utils/validation.js';
 
 const PB_URL_PREF_KEY = 'evaltp_pb_url_pref';
@@ -418,39 +420,109 @@ export async function deleteEvaluationInPb(evalId) {
 
 /* ==================== SUBMISSIONS (COLLÈGUES) ==================== */
 
-export function buildSubmissionPayload(ev, evaluatorName) {
+function findMatchingStudent(students, inc) {
+  if (!Array.isArray(students) || !inc || typeof inc !== 'object') return null;
+  return (
+    students.find((s) => s.id === inc.id) ||
+    students.find(
+      (s) =>
+        (inc.studentNumber && s.studentNumber === inc.studentNumber) ||
+        (inc.name && s.name === inc.name && s.group === inc.group)
+    ) ||
+    null
+  );
+}
+
+function hasStudentAnyData(stu, validCompIds) {
+  if (!stu) return false;
+  if (stu.absent) return true;
+  if (String(stu.note || '').trim()) return true;
+  if (sanitizePoints(stu.malus) !== 0) return true;
+  if (String(stu.malusComment || '').trim()) return true;
+  if (stu.grades && typeof stu.grades === 'object') {
+    for (const [compId, g] of Object.entries(stu.grades)) {
+      if ((!validCompIds || validCompIds.has(compId)) && isValidGrade(g)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function hasStudentChangedFromBaseline(currentStu, baselineStu, validCompIds) {
+  if (!baselineStu) {
+    return hasStudentAnyData(currentStu, validCompIds);
+  }
+
+  const curAbsent = Boolean(currentStu.absent);
+  const baseAbsent = Boolean(baselineStu.absent);
+  if (curAbsent !== baseAbsent) return true;
+
+  if (curAbsent && sanitizeIsoDate(currentStu.absentDate) !== sanitizeIsoDate(baselineStu.absentDate)) {
+    return true;
+  }
+
+  if (String(currentStu.note || '').trim() !== String(baselineStu.note || '').trim()) {
+    return true;
+  }
+
+  if (!curAbsent) {
+    if (sanitizePoints(currentStu.malus) !== sanitizePoints(baselineStu.malus)) {
+      return true;
+    }
+    if (String(currentStu.malusComment || '').trim() !== String(baselineStu.malusComment || '').trim()) {
+      return true;
+    }
+    for (const compId of validCompIds) {
+      const curG = isValidGrade(currentStu.grades?.[compId]) ? currentStu.grades[compId] : '';
+      const baseG = isValidGrade(baselineStu.grades?.[compId]) ? baselineStu.grades[compId] : '';
+      if (curG !== baseG) return true;
+    }
+  }
+
+  return false;
+}
+
+export function buildSubmissionPayload(ev, evaluatorName, baselineEv = null) {
+  const validCompIds = new Set((ev.competencies || []).map((c) => c.id));
   const stats = computeEvaluationStats(ev);
-  const gradedStudents = ev.students
-    .filter((s) => {
-      const isAbsent = Boolean(s.absent);
-      const hasGrades = Object.values(s.grades || {}).some((g) => isValidGrade(g));
-      const hasNote = Boolean(String(s.note || '').trim());
-      const hasMalus = Number(s.malus) !== 0 || Boolean(String(s.malusComment || '').trim());
-      return isAbsent || hasGrades || hasNote || hasMalus;
-    })
-    .map((s) => {
-      const isAbsent = Boolean(s.absent);
-      return {
-        id: s.id,
-        studentNumber: s.studentNumber || '',
-        name: s.name || '',
-        group: s.group || '',
-        subgroup: s.subgroup || '',
-        absent: isAbsent,
-        absentDate: isAbsent ? sanitizeIsoDate(s.absentDate) : '',
-        grades: isAbsent ? {} : { ...s.grades },
-        note: String(s.note || ''),
-        malus: isAbsent ? 0 : sanitizePoints(s.malus),
-        malusComment: isAbsent ? '' : String(s.malusComment || ''),
-      };
-    });
+  const hasBaseline = Boolean(baselineEv && Array.isArray(baselineEv.students));
+
+  const selectedStudents = ev.students.filter((s) => {
+    if (hasBaseline) {
+      const baseStu = findMatchingStudent(baselineEv.students, s);
+      return hasStudentChangedFromBaseline(s, baseStu, validCompIds);
+    }
+    return hasStudentAnyData(s, validCompIds);
+  });
+
+  const gradedStudents = selectedStudents.map((s) => {
+    const isAbsent = Boolean(s.absent);
+    return {
+      id: s.id,
+      studentNumber: s.studentNumber || '',
+      name: s.name || '',
+      group: s.group || '',
+      subgroup: s.subgroup || '',
+      absent: isAbsent,
+      absentDate: isAbsent ? sanitizeIsoDate(s.absentDate) : '',
+      grades: isAbsent ? {} : { ...s.grades },
+      note: String(s.note || ''),
+      malus: isAbsent ? 0 : sanitizePoints(s.malus),
+      malusComment: isAbsent ? '' : String(s.malusComment || ''),
+    };
+  });
 
   const subgroupNotes = {};
   if (ev.subgroupNotes && typeof ev.subgroupNotes === 'object') {
     for (const [k, v] of Object.entries(ev.subgroupNotes)) {
-      if (String(v || '').trim()) {
-        subgroupNotes[k] = String(v);
+      const trimmed = String(v || '').trim();
+      if (!trimmed) continue;
+      if (hasBaseline) {
+        const baseTrimmed = String(baselineEv.subgroupNotes?.[k] || '').trim();
+        if (trimmed === baseTrimmed) continue;
       }
+      subgroupNotes[k] = String(v);
     }
   }
 
@@ -459,29 +531,46 @@ export function buildSubmissionPayload(ev, evaluatorName) {
     for (const [k, v] of Object.entries(ev.subgroupMalus)) {
       const pts = sanitizePoints(v?.points);
       const comment = String(v?.comment || '');
-      if (pts !== 0 || comment.trim()) {
-        subgroupMalus[k] = { points: pts, comment };
+      if (pts === 0 && !comment.trim()) continue;
+      if (hasBaseline) {
+        const baseEntry = baselineEv.subgroupMalus?.[k];
+        const basePts = sanitizePoints(baseEntry?.points);
+        const baseComment = String(baseEntry?.comment || '').trim();
+        if (pts === basePts && comment.trim() === baseComment) continue;
       }
+      subgroupMalus[k] = { points: pts, comment };
     }
+  }
+
+  let submittedScore = stats.avg !== null ? Number(stats.avg) : 0;
+  if (hasBaseline) {
+    const subScores = selectedStudents
+      .map((s) => computeStudentScore(ev, s))
+      .filter((v) => v !== null);
+    submittedScore =
+      subScores.length > 0
+        ? Number((subScores.reduce((a, b) => a + b, 0) / subScores.length).toFixed(2))
+        : 0;
   }
 
   return {
     evaluation: ev.id,
     candidate_name: String(evaluatorName || '').trim().slice(0, 150),
-    score: stats.avg !== null ? Number(stats.avg) : 0,
+    score: submittedScore,
     answers: {
       students: gradedStudents,
       subgroupNotes,
       subgroupMalus,
-      completedCount: stats.completed,
+      deltaOnly: hasBaseline,
+      completedCount: hasBaseline ? selectedStudents.filter((s) => !s.absent).length : stats.completed,
       totalCount: stats.total,
-      absentCount: stats.absentCount,
+      absentCount: selectedStudents.filter((s) => s.absent).length,
       submittedAt: new Date().toISOString(),
     },
   };
 }
 
-export async function submitColleagueEvaluationInPb(ev, evaluatorName) {
+export async function submitColleagueEvaluationInPb(ev, evaluatorName, baselineEv = null) {
   const cleanName = String(evaluatorName || '').trim();
   if (!cleanName) {
     throw new Error('Veuillez renseigner votre nom avant de soumettre vos évaluations.');
@@ -490,13 +579,17 @@ export async function submitColleagueEvaluationInPb(ev, evaluatorName) {
     throw new Error("Identifiant d'évaluation invalide.");
   }
 
-  const payload = buildSubmissionPayload(ev, cleanName);
+  const payload = buildSubmissionPayload(ev, cleanName, baselineEv);
   if (
     payload.answers.students.length === 0 &&
     Object.keys(payload.answers.subgroupNotes).length === 0 &&
     Object.keys(payload.answers.subgroupMalus).length === 0
   ) {
-    throw new Error('Veuillez saisir au moins une note, une remarque ou une absence avant de soumettre.');
+    throw new Error(
+      baselineEv
+        ? "Aucune modification détectée par rapport à l'évaluation initiale. Saisissez au moins une note, une remarque ou une absence avant de soumettre."
+        : 'Veuillez saisir au moins une note, une remarque ou une absence avant de soumettre.'
+    );
   }
 
   try {
@@ -558,18 +651,22 @@ function writeLocalSubmissionsMap(map) {
   }
 }
 
-export function submitColleagueEvaluationLocally(ev, evaluatorName) {
+export function submitColleagueEvaluationLocally(ev, evaluatorName, baselineEv = null) {
   const cleanName = String(evaluatorName || '').trim();
   if (!cleanName) {
     throw new Error('Veuillez renseigner votre nom avant de soumettre vos évaluations.');
   }
-  const payload = buildSubmissionPayload(ev, cleanName);
+  const payload = buildSubmissionPayload(ev, cleanName, baselineEv);
   if (
     payload.answers.students.length === 0 &&
     Object.keys(payload.answers.subgroupNotes).length === 0 &&
     Object.keys(payload.answers.subgroupMalus).length === 0
   ) {
-    throw new Error('Veuillez saisir au moins une note, une remarque ou une absence avant de soumettre.');
+    throw new Error(
+      baselineEv
+        ? "Aucune modification détectée par rapport à l'évaluation initiale. Saisissez au moins une note, une remarque ou une absence avant de soumettre."
+        : 'Veuillez saisir au moins une note, une remarque ou une absence avant de soumettre.'
+    );
   }
   const map = readLocalSubmissionsMap();
   const list = Array.isArray(map[ev.id]) ? map[ev.id] : [];
@@ -596,14 +693,345 @@ export function deleteLocalSubmission(evalId, submissionId) {
   writeLocalSubmissionsMap(map);
 }
 
+function formatStudentStateSummary(ev, stu) {
+  if (!stu) return 'Non évalué';
+  if (stu.absent) {
+    const d = formatDateDayFr(stu.absentDate);
+    return d ? `ABS (${d})` : 'ABS';
+  }
+  const parts = [];
+  const score = computeStudentScore(ev, stu);
+  const evalCount = countStudentEvaluated(ev, stu);
+  const totalComp = (ev.competencies || []).length;
+
+  if (score !== null) {
+    parts.push(`${formatScoreFr(score)}/${ev.settings?.maxScore ?? 20}`);
+  } else if (evalCount > 0) {
+    parts.push(`${evalCount}/${totalComp} comp.`);
+  }
+
+  const malus = sanitizePoints(stu.malus);
+  if (malus !== 0) {
+    parts.push(`${formatSignedPointsFr(malus)} pt`);
+  }
+
+  if (String(stu.note || '').trim()) {
+    parts.push('Remarque');
+  }
+
+  return parts.length ? parts.join(' • ') : 'Non évalué';
+}
+
+function applyIncomingStudentToTarget(target, inc, validCompIds) {
+  let changed = false;
+
+  if (inc.absent === true) {
+    const nextDate = sanitizeIsoDate(inc.absentDate);
+    if (!target.absent || sanitizeIsoDate(target.absentDate) !== nextDate) {
+      markStudentAbsent(target, nextDate);
+      changed = true;
+    }
+    if (typeof inc.note === 'string' && inc.note.trim() && inc.note !== target.note) {
+      target.note = inc.note;
+      changed = true;
+    }
+    return changed;
+  }
+
+  const validIncomingGrades =
+    inc.grades && typeof inc.grades === 'object'
+      ? Object.entries(inc.grades).filter(
+          ([compId, grade]) => validCompIds.has(compId) && isValidGrade(grade)
+        )
+      : [];
+  const incMalus = sanitizePoints(inc.malus);
+  const incMalusComment = typeof inc.malusComment === 'string' ? inc.malusComment.trim() : '';
+
+  if (target.absent && inc.absent === false && (validIncomingGrades.length > 0 || incMalus !== 0)) {
+    markStudentPresent(target);
+    changed = true;
+  }
+
+  if (!target.absent) {
+    for (const [compId, grade] of validIncomingGrades) {
+      if (target.grades[compId] !== grade) {
+        target.grades[compId] = grade;
+        changed = true;
+      }
+    }
+
+    if (incMalus !== 0 && sanitizePoints(target.malus) !== incMalus) {
+      target.malus = incMalus;
+      changed = true;
+    }
+    if (incMalusComment && String(target.malusComment || '').trim() !== incMalusComment) {
+      target.malusComment = inc.malusComment;
+      changed = true;
+    }
+  }
+
+  if (typeof inc.note === 'string' && inc.note.trim() && String(target.note || '').trim() !== inc.note.trim()) {
+    target.note = inc.note;
+    changed = true;
+  }
+
+  return changed;
+}
+
+/**
+ * Analyse une soumission collègue par rapport à l'évaluation actuelle du propriétaire
+ * pour distinguer les ajouts sans risque, les conflits potentiels (écrasement) et les éléments déjà identiques.
+ */
+export function analyzeSubmissionMerge(ev, submission) {
+  const result = {
+    newStudents: [],
+    conflictStudents: [],
+    unchangedStudents: [],
+    newSubgroups: [],
+    conflictSubgroups: [],
+    unchangedSubgroups: [],
+  };
+
+  if (!ev || !submission?.answers || typeof submission.answers !== 'object') {
+    return result;
+  }
+
+  const compMap = new Map((ev.competencies || []).map((c, idx) => [c.id, { comp: c, idx }]));
+  const validCompIds = new Set(compMap.keys());
+  const incomingStudents = Array.isArray(submission.answers.students)
+    ? submission.answers.students
+    : [];
+
+  for (const inc of incomingStudents) {
+    if (!inc || typeof inc !== 'object') continue;
+    const target = findMatchingStudent(ev.students, inc);
+    if (!target) continue;
+
+    const diffs = [];
+    let hasAnyChange = false;
+    let hasConflict = false;
+    const targetHadData = hasStudentAnyData(target, validCompIds);
+
+    if (inc.absent === true) {
+      const incDate = sanitizeIsoDate(inc.absentDate);
+      const curDate = sanitizeIsoDate(target.absentDate);
+      if (!target.absent) {
+        hasAnyChange = true;
+        if (targetHadData) hasConflict = true;
+        diffs.push(
+          `Statut : Présent → ABS${incDate ? ` (${formatDateDayFr(incDate)})` : ''}`
+        );
+      } else if (incDate && incDate !== curDate) {
+        hasAnyChange = true;
+        if (curDate) hasConflict = true;
+        diffs.push(
+          `Date d'absence : ${curDate ? formatDateDayFr(curDate) : '—'} → ${formatDateDayFr(incDate)}`
+        );
+      }
+
+      const incNote = typeof inc.note === 'string' ? inc.note.trim() : '';
+      const curNote = String(target.note || '').trim();
+      if (incNote && incNote !== curNote) {
+        hasAnyChange = true;
+        if (curNote) hasConflict = true;
+        diffs.push(curNote ? 'Remarque modifiée' : 'Remarque ajoutée');
+      }
+    } else {
+      const validIncomingGrades =
+        inc.grades && typeof inc.grades === 'object'
+          ? Object.entries(inc.grades).filter(
+              ([compId, grade]) => validCompIds.has(compId) && isValidGrade(grade)
+            )
+          : [];
+      const incMalus = sanitizePoints(inc.malus);
+      const incMalusComment = typeof inc.malusComment === 'string' ? inc.malusComment.trim() : '';
+      const incNote = typeof inc.note === 'string' ? inc.note.trim() : '';
+
+      const replacesAbsence =
+        target.absent && inc.absent === false && (validIncomingGrades.length > 0 || incMalus !== 0);
+      if (replacesAbsence) {
+        hasAnyChange = true;
+        hasConflict = true;
+        diffs.push('Statut : ABS → Présent');
+      }
+
+      if (!target.absent || replacesAbsence) {
+        let addedGrades = 0;
+        const overwrittenGrades = [];
+
+        for (const [compId, grade] of validIncomingGrades) {
+          const curGrade =
+            !target.absent && isValidGrade(target.grades?.[compId]) ? target.grades[compId] : '';
+          if (curGrade !== grade) {
+            hasAnyChange = true;
+            if (curGrade) {
+              hasConflict = true;
+              const info = compMap.get(compId);
+              const shortLabel = info ? `C${info.idx + 1}` : 'Comp.';
+              overwrittenGrades.push(`${shortLabel} : ${curGrade} → ${grade}`);
+            } else {
+              addedGrades++;
+            }
+          }
+        }
+
+        if (overwrittenGrades.length > 0) {
+          const shown = overwrittenGrades.slice(0, 3);
+          diffs.push(...shown);
+          if (overwrittenGrades.length > 3) {
+            diffs.push(`+${overwrittenGrades.length - 3} autre(s) compétence(s)`);
+          }
+        }
+        if (addedGrades > 0) {
+          diffs.push(`${addedGrades} compétence(s) complétée(s)`);
+        }
+
+        const curMalus = !target.absent ? sanitizePoints(target.malus) : 0;
+        if (incMalus !== 0 && incMalus !== curMalus) {
+          hasAnyChange = true;
+          if (curMalus !== 0) hasConflict = true;
+          diffs.push(
+            `Bonus/Malus : ${curMalus !== 0 ? formatSignedPointsFr(curMalus) : '0'} → ${formatSignedPointsFr(incMalus)}`
+          );
+        }
+
+        const curMC = !target.absent ? String(target.malusComment || '').trim() : '';
+        if (incMalusComment && incMalusComment !== curMC) {
+          hasAnyChange = true;
+          if (curMC) hasConflict = true;
+          diffs.push(curMC ? 'Motif bonus/malus modifié' : 'Motif bonus/malus ajouté');
+        }
+      }
+
+      const curNote = String(target.note || '').trim();
+      if (incNote && incNote !== curNote) {
+        hasAnyChange = true;
+        if (curNote) hasConflict = true;
+        diffs.push(curNote ? 'Remarque modifiée' : 'Remarque ajoutée');
+      }
+    }
+
+    if (!hasAnyChange) {
+      result.unchangedStudents.push({ studentId: target.id, name: target.name });
+      continue;
+    }
+
+    // Simule l'état final de l'étudiant pour afficher la note résultante exacte
+    const simulatedTarget = {
+      ...target,
+      grades: { ...(target.grades || {}) },
+    };
+    applyIncomingStudentToTarget(simulatedTarget, inc, validCompIds);
+
+    const item = {
+      studentId: target.id,
+      name: target.name || inc.name || 'Étudiant',
+      studentNumber: target.studentNumber || '',
+      group: target.group || '',
+      subgroup: target.subgroup || '',
+      currentSummary: formatStudentStateSummary(ev, target),
+      incomingSummary: formatStudentStateSummary(ev, simulatedTarget),
+      diffs,
+      isConflict: hasConflict,
+    };
+
+    if (hasConflict) {
+      result.conflictStudents.push(item);
+    } else {
+      result.newStudents.push(item);
+    }
+  }
+
+  // Analyse des notes et bonus/malus collectifs (sous-groupes)
+  const incSgNotes =
+    submission.answers.subgroupNotes && typeof submission.answers.subgroupNotes === 'object'
+      ? submission.answers.subgroupNotes
+      : {};
+  const incSgMalus =
+    submission.answers.subgroupMalus && typeof submission.answers.subgroupMalus === 'object'
+      ? submission.answers.subgroupMalus
+      : {};
+
+  const sgKeys = new Set([...Object.keys(incSgNotes), ...Object.keys(incSgMalus)]);
+  for (const key of sgKeys) {
+    const incNote = typeof incSgNotes[key] === 'string' ? incSgNotes[key].trim() : '';
+    const curNote = String(ev.subgroupNotes?.[key] || '').trim();
+
+    const incM = incSgMalus[key];
+    const incPts = incM && typeof incM === 'object' ? sanitizePoints(incM.points) : 0;
+    const incMComment = incM && typeof incM === 'object' ? String(incM.comment || '').trim() : '';
+
+    const curM = ev.subgroupMalus?.[key];
+    const curPts = curM && typeof curM === 'object' ? sanitizePoints(curM.points) : 0;
+    const curMComment = curM && typeof curM === 'object' ? String(curM.comment || '').trim() : '';
+
+    const diffs = [];
+    let hasAnyChange = false;
+    let hasConflict = false;
+
+    if (incNote && incNote !== curNote) {
+      hasAnyChange = true;
+      if (curNote) hasConflict = true;
+      diffs.push(curNote ? 'Remarque collective modifiée' : 'Remarque collective ajoutée');
+    }
+
+    if ((incPts !== 0 || incMComment) && (incPts !== curPts || incMComment !== curMComment)) {
+      hasAnyChange = true;
+      if (curPts !== 0 || curMComment) hasConflict = true;
+      if (incPts !== curPts) {
+        diffs.push(
+          `Bonus/Malus collectif : ${curPts !== 0 ? formatSignedPointsFr(curPts) : '0'} → ${formatSignedPointsFr(incPts)}`
+        );
+      } else {
+        diffs.push('Motif bonus/malus collectif modifié');
+      }
+    }
+
+    if (!hasAnyChange) {
+      result.unchangedSubgroups.push({ key });
+      continue;
+    }
+
+    const curParts = [];
+    if (curPts !== 0) curParts.push(`${formatSignedPointsFr(curPts)} pt`);
+    if (curNote) curParts.push('Remarque');
+    const incParts = [];
+    if (incPts !== 0) incParts.push(`${formatSignedPointsFr(incPts)} pt`);
+    if (incNote) incParts.push('Remarque');
+
+    const sgItem = {
+      key,
+      label: key.replace('::', ' • '),
+      currentSummary: curParts.length ? curParts.join(' • ') : 'Vide',
+      incomingSummary: incParts.length ? incParts.join(' • ') : 'Mis à jour',
+      diffs,
+      isConflict: hasConflict,
+    };
+
+    if (hasConflict) {
+      result.conflictSubgroups.push(sgItem);
+    } else {
+      result.newSubgroups.push(sgItem);
+    }
+  }
+
+  return result;
+}
+
 /**
  * Fusionne en toute sécurité une soumission collègue dans l'évaluation du propriétaire.
  * Ne modifie JAMAIS les paramètres (titre, compétences, coefficients, barème).
+ * Peut filtrer précisément les étudiants / sous-groupes sélectionnés par l'enseignant.
  */
-export function mergeSubmissionIntoEvaluation(ev, submission) {
+export function mergeSubmissionIntoEvaluation(ev, submission, options = {}) {
   if (!ev || !submission?.answers || typeof submission.answers !== 'object') {
-    return { updatedStudents: 0 };
+    return { updatedStudents: 0, updatedSubgroups: 0 };
   }
+
+  const selectedStudentIds =
+    options.selectedStudentIds instanceof Set ? options.selectedStudentIds : null;
+  const selectedSubgroupKeys =
+    options.selectedSubgroupKeys instanceof Set ? options.selectedSubgroupKeys : null;
 
   const validCompIds = new Set(ev.competencies.map((c) => c.id));
   const incomingStudents = Array.isArray(submission.answers.students)
@@ -614,69 +1042,24 @@ export function mergeSubmissionIntoEvaluation(ev, submission) {
 
   for (const inc of incomingStudents) {
     if (!inc || typeof inc !== 'object') continue;
-    const target =
-      ev.students.find((s) => s.id === inc.id) ||
-      ev.students.find(
-        (s) =>
-          (inc.studentNumber && s.studentNumber === inc.studentNumber) ||
-          (inc.name && s.name === inc.name && s.group === inc.group)
-      );
+    const target = findMatchingStudent(ev.students, inc);
     if (!target) continue;
+    if (selectedStudentIds && !selectedStudentIds.has(target.id)) continue;
 
-    let changed = false;
-
-    if (inc.absent === true) {
-      markStudentAbsent(target, inc.absentDate);
-      changed = true;
-      if (typeof inc.note === 'string' && inc.note.trim()) {
-        target.note = inc.note;
-      }
-      if (changed) updatedStudents++;
-      continue;
+    if (applyIncomingStudentToTarget(target, inc, validCompIds)) {
+      updatedStudents++;
     }
-
-    const validIncomingGrades =
-      inc.grades && typeof inc.grades === 'object'
-        ? Object.entries(inc.grades).filter(
-            ([compId, grade]) => validCompIds.has(compId) && isValidGrade(grade)
-          )
-        : [];
-    const incMalus = sanitizePoints(inc.malus);
-
-    if (target.absent && inc.absent === false && (validIncomingGrades.length > 0 || incMalus !== 0)) {
-      markStudentPresent(target);
-      changed = true;
-    }
-
-    if (!target.absent) {
-      for (const [compId, grade] of validIncomingGrades) {
-        target.grades[compId] = grade;
-        changed = true;
-      }
-
-      if (incMalus !== 0) {
-        target.malus = incMalus;
-        changed = true;
-      }
-      if (typeof inc.malusComment === 'string' && inc.malusComment.trim()) {
-        target.malusComment = inc.malusComment;
-        changed = true;
-      }
-    }
-
-    if (typeof inc.note === 'string' && inc.note.trim()) {
-      target.note = inc.note;
-      changed = true;
-    }
-
-    if (changed) updatedStudents++;
   }
+
+  const touchedSubgroups = new Set();
 
   if (submission.answers.subgroupNotes && typeof submission.answers.subgroupNotes === 'object') {
     if (!ev.subgroupNotes) ev.subgroupNotes = {};
     for (const [key, val] of Object.entries(submission.answers.subgroupNotes)) {
-      if (typeof val === 'string' && val.trim()) {
+      if (selectedSubgroupKeys && !selectedSubgroupKeys.has(key)) continue;
+      if (typeof val === 'string' && val.trim() && String(ev.subgroupNotes[key] || '').trim() !== val.trim()) {
         ev.subgroupNotes[key] = val;
+        touchedSubgroups.add(key);
       }
     }
   }
@@ -684,14 +1067,19 @@ export function mergeSubmissionIntoEvaluation(ev, submission) {
   if (submission.answers.subgroupMalus && typeof submission.answers.subgroupMalus === 'object') {
     if (!ev.subgroupMalus) ev.subgroupMalus = {};
     for (const [key, entry] of Object.entries(submission.answers.subgroupMalus)) {
+      if (selectedSubgroupKeys && !selectedSubgroupKeys.has(key)) continue;
       if (!entry || typeof entry !== 'object') continue;
       const pts = sanitizePoints(entry.points);
       const comment = String(entry.comment || '');
-      if (pts !== 0 || comment.trim()) {
+      const cur = ev.subgroupMalus[key];
+      const curPts = cur && typeof cur === 'object' ? sanitizePoints(cur.points) : 0;
+      const curComment = cur && typeof cur === 'object' ? String(cur.comment || '').trim() : '';
+      if ((pts !== 0 || comment.trim()) && (pts !== curPts || comment.trim() !== curComment)) {
         ev.subgroupMalus[key] = { points: pts, comment };
+        touchedSubgroups.add(key);
       }
     }
   }
 
-  return { updatedStudents };
+  return { updatedStudents, updatedSubgroups: touchedSubgroups.size };
 }
