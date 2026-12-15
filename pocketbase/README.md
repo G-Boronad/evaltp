@@ -57,3 +57,10 @@ Un fichier prêt à importer est disponible dans `pocketbase/pb_schema.json` (*S
 ## 4. Développement local avec Vite
 
 Si vous lancez PocketBase en local (`http://127.0.0.1:8090`) et Vite sur le port `3000`, définissez `VITE_POCKETBASE_URL="http://127.0.0.1:8090"` dans votre `.env` ou renseignez l'URL directement depuis l'écran de connexion de l'application.
+
+## 5. Bonnes pratiques RGPD en production
+
+- **HTTPS obligatoire** : placez PocketBase derrière un reverse proxy TLS (Caddy, Nginx, Traefik) afin que toutes les connexions utilisent `https://`.
+- **Suppression de compte enseignant (Art. 17)** : dans la collection système `users`, vérifiez que la règle **Delete** vaut `id = @request.auth.id` pour permettre à chaque enseignant de supprimer son propre compte depuis la fenêtre *RGPD & Compte* (les évaluations et soumissions liées sont supprimées en cascade).
+- **Inscriptions maîtrisées** : si le serveur est réservé à une équipe pédagogique précise, verrouillez la règle **Create** de la collection `users` (création des comptes par l'administrateur ou filtrage par domaine email de l'établissement).
+

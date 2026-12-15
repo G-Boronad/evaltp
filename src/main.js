@@ -12,6 +12,8 @@ import {
   setActiveEvaluation,
   state,
 } from './core/state.js';
+import { clearSensitiveBrowserData } from './core/storage.js';
+import { isEvaluationShareExpired } from './models/evaluation.js';
 import {
   fetchSharedEvaluation,
   isValidRecordId,
@@ -24,16 +26,20 @@ import { initBilanModal, openBilanModal } from './components/bilan-modal.js';
 import { initDashboard, renderDashboard } from './components/dashboard.js';
 import { initEvaluationView, renderEvaluationView } from './components/evaluation-view.js';
 import { initExportModal, openExportModal } from './components/export-modal.js';
+import { initPrivacyModal } from './components/privacy-modal.js';
 import { initSettingsModal, openSettingsModal } from './components/settings-modal.js';
 import { initShareModal, openShareModal } from './components/share-modal.js';
 import { initStudentModal, openStudentModal } from './components/student-modal.js';
 import { initSubgroupModal, openSubgroupModal } from './components/subgroup-modal.js';
 import { initConfirmModal, initInfoModal, showToast } from './components/ui-helpers.js';
 import { initWizardModal, openWizardModal } from './components/wizard-modal.js';
+import { verifySharePin } from './utils/crypto.js';
 import { deepClone, escapeHtml } from './utils/helpers.js';
 
 // Sauvegarde temporaire utilisée uniquement quand l'enseignant clique sur "Tester l'aperçu collègue"
 let teacherPreviewSnapshot = null;
+// État en mémoire du déverrouillage par code d'accès collègue (jamais persisté)
+let colleaguePinUnlocked = false;
 
 function getEvalParamFromUrl() {
   const params = new URLSearchParams(window.location.search);
@@ -116,6 +122,7 @@ function hideAllMainViews() {
   document.getElementById('authView')?.classList.add('hidden');
   document.getElementById('sharedLoadingView')?.classList.add('hidden');
   document.getElementById('sharedErrorView')?.classList.add('hidden');
+  document.getElementById('sharedPinView')?.classList.add('hidden');
   document.getElementById('dashboardView')?.classList.add('hidden');
   document.getElementById('evaluationView')?.classList.add('hidden');
 }
@@ -137,6 +144,27 @@ function renderApp() {
       document.getElementById('sharedErrorView')?.classList.remove('hidden');
       return;
     }
+
+    // Porte d'accès par code PIN avant tout affichage de noms ou de notes d'étudiants
+    if (activeEv.settings?.sharePinHash && !colleaguePinUnlocked) {
+      const pinTitle = document.getElementById('sharedPinEvalTitle');
+      const pinErr = document.getElementById('sharedPinError');
+      const pinInput = document.getElementById('sharedPinInput');
+      const exitPinPreview = document.getElementById('btnExitPinPreview');
+      if (pinTitle) pinTitle.textContent = activeEv.title || 'Évaluation partagée';
+      if (pinErr) {
+        pinErr.textContent = '';
+        pinErr.classList.add('hidden');
+      }
+      if (pinInput) pinInput.value = '';
+      if (exitPinPreview) {
+        exitPinPreview.classList.toggle('hidden', !teacherPreviewSnapshot);
+      }
+      document.getElementById('sharedPinView')?.classList.remove('hidden');
+      pinInput?.focus();
+      return;
+    }
+
     document.getElementById('evaluationView')?.classList.remove('hidden');
     const exitPreviewBtn = document.getElementById('btnExitColleaguePreview');
     if (exitPreviewBtn) {
@@ -201,13 +229,21 @@ function handleLogout() {
   if (wasConnected) {
     logoutTeacher();
   }
+  // Nettoyage RGPD immédiat des instantanés temporaires et caches sensibles du navigateur
+  clearSensitiveBrowserData({ includeLocalEvaluations: false });
   state.currentUser = null;
   state.backendMode = 'pocketbase';
   state.appMode = 'auth';
+  colleaguePinUnlocked = false;
   resetEvaluationsState();
   renderApp();
   if (wasConnected) {
-    showToast('Déconnecté.', 'info');
+    showToast('Déconnecté et caches temporaires nettoyés.', 'info');
+  } else {
+    showToast(
+      'Mode local quitté. Sur un poste partagé, pensez à effacer les données locales depuis « Confidentialité & RGPD ».',
+      'info'
+    );
   }
 }
 
@@ -215,6 +251,7 @@ async function loadColleagueSharedEvaluation(evalId) {
   state.appMode = 'colleague';
   state.sharedEvalId = evalId;
   state.colleagueSubmitted = false;
+  colleaguePinUnlocked = false;
 
   renderHeader();
   hideAllMainViews();
@@ -241,7 +278,7 @@ async function loadColleagueSharedEvaluation(evalId) {
     // Fallback si l'évaluation est partagée en mode local sur le même navigateur
     const localLoaded = initLocalState();
     const localEv = localLoaded.evaluations.find((e) => e.id === evalId && e.isActive);
-    if (localEv) {
+    if (localEv && !isEvaluationShareExpired(localEv)) {
       state.backendMode = 'local';
       state.colleagueBaseline = deepClone(localEv);
       state.evaluations = [deepClone(localEv)];
@@ -254,8 +291,10 @@ async function loadColleagueSharedEvaluation(evalId) {
     const errEl = document.getElementById('sharedErrorMessage');
     if (errEl) {
       errEl.textContent =
-        pbErr.message ||
-        "Cette évaluation est introuvable ou le partage a été désactivé par l'enseignant.";
+        localEv && isEvaluationShareExpired(localEv)
+          ? "Ce lien de partage a expiré. Demandez à l'enseignant responsable de le prolonger."
+          : pbErr.message ||
+            "Cette évaluation est introuvable ou le partage a été désactivé par l'enseignant.";
     }
     document.getElementById('sharedErrorView')?.classList.remove('hidden');
   }
@@ -276,6 +315,7 @@ function startColleaguePreviewFromTeacher(evalId) {
   state.sharedEvalId = ev.id;
   state.colleagueSubmitted = false;
   state.colleagueName = '';
+  colleaguePinUnlocked = false;
   state.colleagueBaseline = deepClone(ev);
   state.evaluations = [deepClone(ev)];
   setActiveEvaluation(ev.id);
@@ -291,6 +331,7 @@ function exitColleaguePreview() {
   state.activeEvalId = teacherPreviewSnapshot.activeEvalId;
   state.sharedEvalId = null;
   state.colleagueSubmitted = false;
+  colleaguePinUnlocked = false;
   state.colleagueBaseline = null;
   teacherPreviewSnapshot = null;
   renderApp();
@@ -356,6 +397,34 @@ function bindGlobalEvents() {
   document.getElementById('btnNewEvalTop')?.addEventListener('click', openWizardModal);
   document.getElementById('btnLogout')?.addEventListener('click', handleLogout);
   document.getElementById('btnExitColleaguePreview')?.addEventListener('click', exitColleaguePreview);
+  document.getElementById('btnExitPinPreview')?.addEventListener('click', exitColleaguePreview);
+
+  document.getElementById('sharedPinForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ev = getActiveEvaluation();
+    const pinInput = document.getElementById('sharedPinInput');
+    const pinErr = document.getElementById('sharedPinError');
+    if (!ev || !pinInput) return;
+
+    const ok = await verifySharePin(
+      pinInput.value,
+      ev.settings?.sharePinHash,
+      ev.settings?.sharePinSalt
+    );
+    if (!ok) {
+      if (pinErr) {
+        pinErr.textContent = "Code d'accès incorrect. Vérifiez le code transmis par l'enseignant responsable.";
+        pinErr.classList.remove('hidden');
+      }
+      pinInput.focus();
+      pinInput.select();
+      return;
+    }
+
+    colleaguePinUnlocked = true;
+    pinInput.value = '';
+    renderApp();
+  });
 
   document.getElementById('btnRetrySharedEval')?.addEventListener('click', () => {
     const evalParam = getEvalParamFromUrl();
@@ -397,6 +466,22 @@ function bootstrap() {
   bindGlobalEvents();
   initConfirmModal();
   initInfoModal();
+  initPrivacyModal({
+    onLocalPurged: () => {
+      if (!isPocketBaseMode() && state.appMode === 'teacher') {
+        resetEvaluationsState();
+        renderApp();
+      }
+    },
+    onAccountDeleted: () => {
+      state.currentUser = null;
+      state.backendMode = 'pocketbase';
+      state.appMode = 'auth';
+      colleaguePinUnlocked = false;
+      resetEvaluationsState();
+      renderApp();
+    },
+  });
 
   initAuthView({
     onAuthenticated: enterTeacherPocketBaseMode,

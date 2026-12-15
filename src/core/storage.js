@@ -63,3 +63,34 @@ export function savePersistedState({ evaluations, activeEvalId }) {
     };
   }
 }
+
+const SENSITIVE_STORAGE_KEYS = [
+  'evaltp_merge_undo_v1',
+  'evaltp_merged_subs_v1',
+  'evaltp_local_submissions_v1',
+];
+
+/**
+ * Supprime les caches temporaires contenant potentiellement des données d'étudiants
+ * (instantanés pré-fusion, historique de fusions, soumissions locales).
+ * Si includeLocalEvaluations vaut true, efface aussi toutes les évaluations du mode local.
+ */
+export function clearSensitiveBrowserData({ includeLocalEvaluations = false } = {}) {
+  const keys = includeLocalEvaluations
+    ? [STORAGE_KEY, ...SENSITIVE_STORAGE_KEYS]
+    : [...SENSITIVE_STORAGE_KEYS];
+
+  for (const key of keys) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // Ignore
+    }
+    try {
+      sessionStorage.removeItem(key);
+    } catch {
+      // Ignore
+    }
+  }
+}
+

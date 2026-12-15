@@ -4,6 +4,7 @@ import {
   setEvaluationShareActive,
   touchEvaluation,
 } from '../core/state.js';
+import { isEvaluationShareExpired } from '../models/evaluation.js';
 import {
   analyzeSubmissionMerge,
   deleteLocalSubmission,
@@ -12,6 +13,7 @@ import {
   fetchSubmissionsInPb,
   mergeSubmissionIntoEvaluation,
 } from '../services/pocketbase.js';
+import { generateRandomSalt, hashSharePin } from '../utils/crypto.js';
 import { formatDateFr, formatScoreFr } from '../utils/formatting.js';
 import { deepClone, escapeHtml } from '../utils/helpers.js';
 import { openConfirm, showToast } from './ui-helpers.js';
@@ -29,9 +31,9 @@ let pendingMergeState = null;
 
 /* ==================== PERSISTANCE SNAPSHOT PRÉ-FUSION & HISTORIQUE ==================== */
 
-function readJsonMap(storageKey) {
+function readJsonMap(storage, storageKey) {
   try {
-    const raw = localStorage.getItem(storageKey);
+    const raw = storage.getItem(storageKey);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -40,60 +42,76 @@ function readJsonMap(storageKey) {
   }
 }
 
-function writeJsonMap(storageKey, map) {
+function writeJsonMap(storage, storageKey, map) {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(map));
+    storage.setItem(storageKey, JSON.stringify(map));
   } catch {
     // Ignore quota errors gracefully
   }
 }
 
+// Instantanés pré-fusion stockés uniquement en sessionStorage (effacés automatiquement à la fermeture/déconnexion)
 function getMergeUndoEntry(evalId) {
   if (!evalId) return null;
-  const map = readJsonMap(MERGE_UNDO_STORAGE_KEY);
+  try {
+    localStorage.removeItem(MERGE_UNDO_STORAGE_KEY);
+  } catch {
+    // Ignore legacy cleanup
+  }
+  const map = readJsonMap(sessionStorage, MERGE_UNDO_STORAGE_KEY);
   const entry = map[evalId];
   return entry && entry.snapshot && Array.isArray(entry.snapshot.students) ? entry : null;
 }
 
 function saveMergeUndoEntry(evalId, entry) {
   if (!evalId) return;
-  const map = readJsonMap(MERGE_UNDO_STORAGE_KEY);
+  try {
+    localStorage.removeItem(MERGE_UNDO_STORAGE_KEY);
+  } catch {
+    // Ignore legacy cleanup
+  }
+  const map = readJsonMap(sessionStorage, MERGE_UNDO_STORAGE_KEY);
   map[evalId] = entry;
-  writeJsonMap(MERGE_UNDO_STORAGE_KEY, map);
+  writeJsonMap(sessionStorage, MERGE_UNDO_STORAGE_KEY, map);
 }
 
 function clearMergeUndoEntry(evalId) {
   if (!evalId) return;
-  const map = readJsonMap(MERGE_UNDO_STORAGE_KEY);
+  try {
+    localStorage.removeItem(MERGE_UNDO_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+  const map = readJsonMap(sessionStorage, MERGE_UNDO_STORAGE_KEY);
   if (evalId in map) {
     delete map[evalId];
-    writeJsonMap(MERGE_UNDO_STORAGE_KEY, map);
+    writeJsonMap(sessionStorage, MERGE_UNDO_STORAGE_KEY, map);
   }
 }
 
 function getMergedSubmissionsForEval(evalId) {
   if (!evalId) return {};
-  const map = readJsonMap(MERGED_SUBMISSIONS_KEY);
+  const map = readJsonMap(sessionStorage, MERGED_SUBMISSIONS_KEY);
   const entry = map[evalId];
   return entry && typeof entry === 'object' ? entry : {};
 }
 
 function markSubmissionAsMerged(evalId, submissionId, meta) {
   if (!evalId || !submissionId) return;
-  const map = readJsonMap(MERGED_SUBMISSIONS_KEY);
+  const map = readJsonMap(sessionStorage, MERGED_SUBMISSIONS_KEY);
   if (!map[evalId] || typeof map[evalId] !== 'object') {
     map[evalId] = {};
   }
   map[evalId][submissionId] = meta;
-  writeJsonMap(MERGED_SUBMISSIONS_KEY, map);
+  writeJsonMap(sessionStorage, MERGED_SUBMISSIONS_KEY, map);
 }
 
 function unmarkSubmissionAsMerged(evalId, submissionId) {
   if (!evalId || !submissionId) return;
-  const map = readJsonMap(MERGED_SUBMISSIONS_KEY);
+  const map = readJsonMap(sessionStorage, MERGED_SUBMISSIONS_KEY);
   if (map[evalId] && submissionId in map[evalId]) {
     delete map[evalId][submissionId];
-    writeJsonMap(MERGED_SUBMISSIONS_KEY, map);
+    writeJsonMap(sessionStorage, MERGED_SUBMISSIONS_KEY, map);
   }
 }
 
@@ -231,6 +249,19 @@ async function loadSubmissionsForCurrentEval() {
   }
 }
 
+function computeExpiryIsoFromPreset(preset) {
+  const now = Date.now();
+  const hoursByPreset = {
+    '24h': 24,
+    '72h': 72,
+    '7d': 24 * 7,
+    '30d': 24 * 30,
+  };
+  const hours = hoursByPreset[preset];
+  if (!hours) return '';
+  return new Date(now + hours * 3600 * 1000).toISOString();
+}
+
 function renderShareLinkUI(ev) {
   const toggleBtn = document.getElementById('shareActiveToggle');
   const knob = document.getElementById('shareActiveKnob');
@@ -241,8 +272,14 @@ function renderShareLinkUI(ev) {
   const copyBtn = document.getElementById('btnCopyShareUrl');
   const previewBtn = document.getElementById('btnPreviewColleague');
   const subtitle = document.getElementById('shareModalSubtitle');
+  const expiryStatus = document.getElementById('shareExpiryStatus');
+  const pinStatus = document.getElementById('sharePinStatus');
+  const clearPinBtn = document.getElementById('btnClearSharePin');
 
   const active = Boolean(ev.isActive);
+  const expired = active && isEvaluationShareExpired(ev);
+  const effectiveActive = active && !expired;
+  const hasPin = Boolean(ev.settings?.sharePinHash);
 
   if (subtitle) subtitle.textContent = ev.title;
   if (urlInput) urlInput.value = buildShareUrl(ev.id);
@@ -263,14 +300,52 @@ function renderShareLinkUI(ev) {
   }
 
   if (statusBadge) {
-    statusBadge.textContent = active ? 'Actif' : 'Désactivé';
-    statusBadge.className = active
-      ? 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200'
-      : 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200';
+    if (expired) {
+      statusBadge.textContent = 'Expiré';
+      statusBadge.className =
+        'text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200';
+    } else if (active) {
+      statusBadge.textContent = 'Actif';
+      statusBadge.className =
+        'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+    } else {
+      statusBadge.textContent = 'Désactivé';
+      statusBadge.className =
+        'text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200';
+    }
   }
 
-  if (copyBtn) copyBtn.disabled = !active;
-  if (previewBtn) previewBtn.disabled = !active;
+  if (expiryStatus) {
+    if (ev.settings?.shareExpiresAt) {
+      const formatted = formatDateFr(ev.settings.shareExpiresAt);
+      if (expired) {
+        expiryStatus.textContent = `Lien expiré le ${formatted} — choisissez une nouvelle durée pour le prolonger.`;
+        expiryStatus.className = 'text-[11px] font-semibold text-amber-800';
+      } else {
+        expiryStatus.textContent = `Expire automatiquement le ${formatted}.`;
+        expiryStatus.className = 'text-[11px] font-medium text-teal-700';
+      }
+    } else {
+      expiryStatus.textContent = 'Aucune date d’expiration définie (pensez à désactiver après la séance).';
+      expiryStatus.className = 'text-[11px] text-slate-500';
+    }
+  }
+
+  if (pinStatus) {
+    if (hasPin) {
+      pinStatus.textContent = 'Code d’accès actif (stocké sous forme hachée).';
+      pinStatus.className = 'text-[11px] font-semibold text-emerald-700';
+    } else {
+      pinStatus.textContent = 'Aucun code défini (accès direct via le lien).';
+      pinStatus.className = 'text-[11px] text-slate-500';
+    }
+  }
+  if (clearPinBtn) {
+    clearPinBtn.classList.toggle('hidden', !hasPin);
+  }
+
+  if (copyBtn) copyBtn.disabled = !effectiveActive;
+  if (previewBtn) previewBtn.disabled = !effectiveActive;
 
   if (linkSection) {
     linkSection.classList.toggle('opacity-50', !active);
@@ -722,6 +797,11 @@ export function initShareModal({ onMerged, onPreviewColleague }) {
     if (!ev || !toggleBtn || toggleBtn.disabled) return;
 
     const nextActive = !Boolean(ev.isActive);
+    if (nextActive && (!ev.settings.shareExpiresAt || isEvaluationShareExpired(ev))) {
+      // Par défaut RGPD : expiration automatique à 7 jours lors de l'activation du partage
+      ev.settings.shareExpiresAt = computeExpiryIsoFromPreset('7d');
+    }
+
     toggleBtn.disabled = true;
     try {
       await setEvaluationShareActive(ev.id, nextActive);
@@ -730,7 +810,7 @@ export function initShareModal({ onMerged, onPreviewColleague }) {
       if (typeof onMergedCallback === 'function') onMergedCallback();
       showToast(
         nextActive
-          ? 'Lien de partage activé ! Vos collègues peuvent maintenant évaluer.'
+          ? 'Lien de partage activé (validité par défaut : 7 jours).'
           : 'Lien de partage désactivé.',
         nextActive ? 'success' : 'info'
       );
@@ -740,6 +820,55 @@ export function initShareModal({ onMerged, onPreviewColleague }) {
     } finally {
       toggleBtn.disabled = false;
     }
+  });
+
+  document.getElementById('btnApplyShareExpiry')?.addEventListener('click', () => {
+    const ev = getEvaluationById(shareEvalId);
+    const select = document.getElementById('shareExpirySelect');
+    if (!ev || !select) return;
+    const preset = select.value;
+    ev.settings.shareExpiresAt = computeExpiryIsoFromPreset(preset);
+    touchEvaluation(ev, true);
+    renderShareLinkUI(ev);
+    if (typeof onMergedCallback === 'function') onMergedCallback();
+    showToast(
+      ev.settings.shareExpiresAt
+        ? `Expiration du lien fixée au ${formatDateFr(ev.settings.shareExpiresAt)}.`
+        : 'Date d’expiration retirée.',
+      'success'
+    );
+  });
+
+  document.getElementById('btnSaveSharePin')?.addEventListener('click', async () => {
+    const ev = getEvaluationById(shareEvalId);
+    const input = document.getElementById('sharePinInput');
+    if (!ev || !input) return;
+    const pin = String(input.value || '').trim();
+    if (pin.length < 4 || pin.length > 32) {
+      showToast('Le code d’accès doit contenir entre 4 et 32 caractères.', 'error');
+      input.focus();
+      return;
+    }
+    const salt = generateRandomSalt();
+    const hash = await hashSharePin(pin, salt);
+    ev.settings.sharePinSalt = salt;
+    ev.settings.sharePinHash = hash;
+    input.value = '';
+    touchEvaluation(ev, true);
+    renderShareLinkUI(ev);
+    if (typeof onMergedCallback === 'function') onMergedCallback();
+    showToast('Code d’accès enregistré. Transmettez-le séparément à votre collègue.', 'success');
+  });
+
+  document.getElementById('btnClearSharePin')?.addEventListener('click', () => {
+    const ev = getEvaluationById(shareEvalId);
+    if (!ev) return;
+    ev.settings.sharePinSalt = '';
+    ev.settings.sharePinHash = '';
+    touchEvaluation(ev, true);
+    renderShareLinkUI(ev);
+    if (typeof onMergedCallback === 'function') onMergedCallback();
+    showToast('Code d’accès retiré.', 'info');
   });
 
   document.getElementById('btnCopyShareUrl')?.addEventListener('click', async () => {

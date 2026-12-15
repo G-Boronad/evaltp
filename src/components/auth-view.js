@@ -1,10 +1,12 @@
 import {
   checkPocketBaseHealth,
   getPocketBaseUrl,
+  isInsecureRemoteHttpUrl,
   loginTeacher,
   registerTeacher,
   savePocketBaseUrlPreference,
 } from '../services/pocketbase.js';
+import { openPrivacyModal } from './privacy-modal.js';
 import { showToast } from './ui-helpers.js';
 
 let authTab = 'login';
@@ -21,6 +23,12 @@ function setAuthError(message) {
   }
   box.textContent = message;
   box.classList.remove('hidden');
+}
+
+function updateHttpWarning(url) {
+  const warnBox = document.getElementById('pbHttpWarning');
+  if (!warnBox) return;
+  warnBox.classList.toggle('hidden', !isInsecureRemoteHttpUrl(url));
 }
 
 function updateAuthTabs() {
@@ -53,6 +61,7 @@ export async function refreshPocketBaseHealthIndicator() {
   if (urlInput && !urlInput.value) {
     urlInput.value = currentUrl;
   }
+  updateHttpWarning(currentUrl);
 
   if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
   if (label) label.textContent = `Vérification de ${currentUrl}...`;
@@ -70,16 +79,21 @@ export async function refreshPocketBaseHealthIndicator() {
 
 export function renderAuthView() {
   updateAuthTabs();
+  const currentUrl = getPocketBaseUrl();
   const urlInput = document.getElementById('pbServerUrlInput');
   if (urlInput) {
-    urlInput.value = getPocketBaseUrl();
+    urlInput.value = currentUrl;
   }
+  updateHttpWarning(currentUrl);
   void refreshPocketBaseHealthIndicator();
 }
 
 export function initAuthView({ onAuthenticated, onLocalMode }) {
   onAuthenticatedCallback = onAuthenticated;
   onLocalModeCallback = onLocalMode;
+
+  document.getElementById('btnOpenPrivacyFromAuth')?.addEventListener('click', openPrivacyModal);
+  document.getElementById('btnOpenPrivacyFromRegister')?.addEventListener('click', openPrivacyModal);
 
   document.getElementById('btnAuthTabLogin')?.addEventListener('click', () => {
     authTab = 'login';
@@ -101,6 +115,7 @@ export function initAuthView({ onAuthenticated, onLocalMode }) {
     try {
       const savedUrl = savePocketBaseUrlPreference(input?.value || '');
       if (input) input.value = savedUrl;
+      updateHttpWarning(savedUrl);
       const ok = await refreshPocketBaseHealthIndicator();
       if (ok) {
         showToast('Serveur connecté et enregistré !', 'success');

@@ -7,11 +7,12 @@ import {
   state,
   upsertEvaluations,
 } from '../core/state.js';
-import { createDemoEvaluations, duplicateEvaluation } from '../models/evaluation.js';
+import { createDemoEvaluations, duplicateEvaluation, isEvaluationShareExpired } from '../models/evaluation.js';
 import { downloadBackupJson, readBackupJsonFile } from '../services/backup.js';
 import { computeEvaluationStats } from '../services/statistics.js';
 import { formatDateFr, formatScoreFr } from '../utils/formatting.js';
 import { escapeHtml } from '../utils/helpers.js';
+import { openPrivacyModal } from './privacy-modal.js';
 import { openConfirm, openInfoModal, showToast } from './ui-helpers.js';
 
 export function renderDashboard() {
@@ -43,8 +44,13 @@ export function renderDashboard() {
       const modeBadge = isSg
         ? `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">Sous-groupes</span>`
         : `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">Individuelle</span>`;
+      const shareExpired = ev.isActive && isEvaluationShareExpired(ev);
       const sharedBadge = ev.isActive
-        ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Partagé</span>`
+        ? shareExpired
+          ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">Partage expiré</span>`
+          : `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Partagé${
+              ev.settings?.sharePinHash ? ' (code)' : ''
+            }</span>`
         : '';
 
       return `
@@ -152,6 +158,7 @@ export function initDashboard({
   onStateChanged,
 }) {
   document.getElementById('btnOpenInfo')?.addEventListener('click', openInfoModal);
+  document.getElementById('btnOpenPrivacy')?.addEventListener('click', openPrivacyModal);
   document.getElementById('btnEmptyNewEval')?.addEventListener('click', onOpenWizard);
 
   document.getElementById('btnLoadDemo')?.addEventListener('click', async () => {

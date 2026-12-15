@@ -53,8 +53,22 @@ export function normalizeEvaluation(raw) {
     settings: {
       maxScore: sanitizePositiveNumber(ev.settings?.maxScore, DEFAULT_MAX_SCORE),
       scale: { ...FIXED_SCALE },
+      shareExpiresAt:
+        typeof ev.settings?.shareExpiresAt === 'string' ? ev.settings.shareExpiresAt.trim() : '',
+      sharePinHash:
+        typeof ev.settings?.sharePinHash === 'string' ? ev.settings.sharePinHash.trim() : '',
+      sharePinSalt:
+        typeof ev.settings?.sharePinSalt === 'string' ? ev.settings.sharePinSalt.trim() : '',
     },
   };
+}
+
+export function isEvaluationShareExpired(ev) {
+  const expiresAt = ev?.settings?.shareExpiresAt;
+  if (!expiresAt) return false;
+  const ts = Date.parse(expiresAt);
+  if (Number.isNaN(ts)) return false;
+  return Date.now() > ts;
 }
 
 export function createEvaluation(data) {
@@ -66,8 +80,14 @@ export function createEvaluation(data) {
 }
 
 export function duplicateEvaluation(orig) {
+  const cloned = deepClone(orig);
+  if (cloned.settings && typeof cloned.settings === 'object') {
+    cloned.settings.shareExpiresAt = '';
+    cloned.settings.sharePinHash = '';
+    cloned.settings.sharePinSalt = '';
+  }
   return normalizeEvaluation({
-    ...deepClone(orig),
+    ...cloned,
     id: generateId('eval'),
     title: `${orig.title} (copie)`,
     isActive: false,

@@ -10,10 +10,6 @@
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="./assets/icons/favicon.svg" />
-  <!-- Police Inter -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
 
@@ -250,6 +246,12 @@
               >
                 Créer mon compte enseignant
               </button>
+              <p class="text-[11px] text-slate-500 leading-relaxed text-center">
+                Votre nom et votre adresse email servent uniquement à gérer votre espace enseignant sur le serveur choisi.
+                <button id="btnOpenPrivacyFromRegister" type="button" class="text-teal-700 font-semibold underline underline-offset-2 hover:text-teal-800">
+                  En savoir plus (RGPD)
+                </button>
+              </p>
             </form>
           </div>
 
@@ -267,6 +269,10 @@
               <span class="text-teal-700 underline underline-offset-2 shrink-0">Configurer</span>
             </button>
 
+            <div id="pbHttpWarning" class="hidden rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-medium text-amber-900 leading-relaxed">
+              <strong>Attention RGPD :</strong> connexion HTTP non chiffrée détectée vers un serveur distant. Utilisez <strong>HTTPS</strong> en production avec de vraies données étudiantes.
+            </div>
+
             <div id="pbConfigPanel" class="hidden p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
               <label for="pbServerUrlInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 URL du serveur
@@ -275,7 +281,7 @@
                 <input
                   id="pbServerUrlInput"
                   type="url"
-                  placeholder="http://127.0.0.1:8090"
+                  placeholder="https://evaltp.mon-etablissement.fr"
                   class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
                 <button
@@ -324,6 +330,17 @@
           </button>
         </section>
       </div>
+
+      <!-- Pied discret Confidentialité & RGPD -->
+      <div class="text-center pt-1">
+        <button
+          id="btnOpenPrivacyFromAuth"
+          type="button"
+          class="text-xs font-semibold text-slate-500 hover:text-teal-700 underline underline-offset-2 transition"
+        >
+          Confidentialité, stockage &amp; RGPD
+        </button>
+      </div>
     </div>
   </main>
 
@@ -360,6 +377,57 @@
     </div>
   </main>
 
+  <!-- Porte d'accès par code secret avant affichage des données d'une évaluation partagée -->
+  <main id="sharedPinView" class="hidden flex-1 max-w-md w-full mx-auto px-4 py-16 flex flex-col items-center justify-center">
+    <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 space-y-5 w-full shadow-xs">
+      <div class="text-center space-y-2">
+        <div class="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 border border-teal-100 flex items-center justify-center mx-auto">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+          </svg>
+        </div>
+        <h1 class="text-lg font-extrabold text-slate-900">Accès protégé par code</h1>
+        <p id="sharedPinEvalTitle" class="text-xs font-bold text-teal-700"></p>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Saisissez le code d'accès communiqué par l'enseignant responsable pour ouvrir cette évaluation partagée.
+        </p>
+      </div>
+
+      <div id="sharedPinError" class="hidden rounded-2xl p-3 text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200"></div>
+
+      <form id="sharedPinForm" class="space-y-3.5">
+        <div class="space-y-1.5">
+          <label for="sharedPinInput" class="block text-xs font-bold uppercase tracking-wider text-slate-500">Code d'accès</label>
+          <input
+            id="sharedPinInput"
+            type="password"
+            required
+            autocomplete="off"
+            placeholder="Saisir le code..."
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+        </div>
+        <button
+          id="btnUnlockSharedEval"
+          type="submit"
+          class="w-full py-3 rounded-xl text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-xs transition"
+        >
+          Déverrouiller l'évaluation
+        </button>
+      </form>
+
+      <div class="text-center">
+        <button
+          id="btnExitPinPreview"
+          type="button"
+          class="hidden text-xs font-semibold text-slate-500 hover:text-slate-800 underline underline-offset-2"
+        >
+          Quitter l'aperçu collègue
+        </button>
+      </div>
+    </div>
+  </main>
+
   <!-- ==================== VUE 1 : TABLEAU DE BORD (MES ÉVALUATIONS) ==================== -->
   <main id="dashboardView" class="hidden flex-1 max-w-5xl w-full mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6">
     <!-- En-tête de section -->
@@ -381,6 +449,17 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
           </svg>
           Informations
+        </button>
+
+        <button
+          id="btnOpenPrivacy"
+          type="button"
+          class="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-2xs transition flex items-center gap-1.5"
+        >
+          <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
+          </svg>
+          RGPD &amp; Compte
         </button>
 
         <button
@@ -961,9 +1040,12 @@
           <textarea
             id="stuModalNote"
             rows="2"
-            placeholder="Commentaire sur le travail de l'étudiant..."
+            placeholder="Commentaire pédagogique sur le travail de l'étudiant..."
             class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
           ></textarea>
+          <p class="text-[11px] text-slate-500">
+            RGPD : limitez les remarques aux observations pédagogiques (aucune donnée sensible ni motif médical d'absence).
+          </p>
         </div>
       </div>
 
@@ -1083,9 +1165,12 @@
             <textarea
               id="sgModalNote"
               rows="2"
-              placeholder="Observation commune au sous-groupe..."
+              placeholder="Observation pédagogique commune au sous-groupe..."
               class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             ></textarea>
+            <p class="text-[11px] text-slate-500">
+              RGPD : ne saisissez aucune donnée sensible (santé, situation personnelle).
+            </p>
           </div>
         </section>
 
@@ -1568,6 +1653,65 @@
                 Tester l'aperçu
               </button>
             </div>
+
+            <!-- Sécurité RGPD du lien de partage : expiration & code d'accès -->
+            <div class="mt-3 pt-3 border-t border-slate-100 space-y-3">
+              <div class="space-y-1.5">
+                <label for="shareExpirySelect" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Durée de validité du lien
+                </label>
+                <div class="flex gap-2">
+                  <select
+                    id="shareExpirySelect"
+                    class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  >
+                    <option value="24h">24 heures</option>
+                    <option value="72h">3 jours</option>
+                    <option value="7d" selected>7 jours (recommandé)</option>
+                    <option value="30d">30 jours</option>
+                    <option value="none">Sans expiration</option>
+                  </select>
+                  <button
+                    id="btnApplyShareExpiry"
+                    type="button"
+                    class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-900 text-white transition shrink-0"
+                  >
+                    Appliquer
+                  </button>
+                </div>
+                <p id="shareExpiryStatus" class="text-[11px] text-slate-500"></p>
+              </div>
+
+              <div class="space-y-1.5">
+                <label for="sharePinInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Code d'accès collègue (optionnel)
+                </label>
+                <div class="flex gap-2">
+                  <input
+                    id="sharePinInput"
+                    type="password"
+                    autocomplete="new-password"
+                    placeholder="Ex : TP2026 (4 car. min.)"
+                    class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                  <button
+                    id="btnSaveSharePin"
+                    type="button"
+                    class="px-3 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition shrink-0"
+                  >
+                    Définir
+                  </button>
+                  <button
+                    id="btnClearSharePin"
+                    type="button"
+                    class="hidden px-2.5 py-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition shrink-0"
+                  >
+                    Retirer
+                  </button>
+                </div>
+                <p id="sharePinStatus" class="text-[11px] text-slate-500"></p>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1663,6 +1807,93 @@
             Appliquer la fusion
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE 11 : CONFIDENTIALITÉ, RGPD & GESTION DU COMPTE ==================== -->
+  <div id="privacyModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="privacyModalTitle">
+    <div class="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h2 id="privacyModalTitle" class="text-lg font-extrabold text-slate-900">Confidentialité &amp; RGPD</h2>
+          <p class="text-xs text-slate-500">Protection des données, stockage local et droits sur votre compte</p>
+        </div>
+        <button id="btnClosePrivacy" type="button" class="w-9 h-9 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center text-xl font-bold shrink-0">
+          &times;
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 bg-slate-50/60 flex-1 text-xs sm:text-sm text-slate-700">
+        <!-- Mentions d'information -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+          <h3 class="text-sm font-extrabold text-slate-900">1. Traitement des données &amp; absence de traceurs</h3>
+          <ul class="space-y-1.5 text-xs text-slate-600 leading-relaxed list-disc pl-4">
+            <li><strong>Finalité</strong> : évaluation pédagogique de TP, SAÉ et oraux par compétences dans le cadre de la mission d'enseignement.</li>
+            <li><strong>Zéro transfert tiers</strong> : aucun cookie publicitaire, aucun traceur analytique et aucune police externe (Google Fonts) n'est chargé.</li>
+            <li><strong>Stockage maîtrisé</strong> : en <em>Mode local</em>, tout reste uniquement dans ce navigateur. En <em>Mode connecté</em>, les données sont envoyées exclusivement au serveur choisi par votre établissement ou vous-même (HTTPS obligatoire en production).</li>
+          </ul>
+        </div>
+
+        <!-- Bonnes pratiques -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+          <h3 class="text-sm font-extrabold text-slate-900">2. Bonnes pratiques RGPD pour les enseignants</h3>
+          <ul class="space-y-1.5 text-xs text-slate-600 leading-relaxed list-disc pl-4">
+            <li><strong>Pseudonymisation</strong> : privilégiez les numéros d'étudiants lorsque le nom complet n'est pas nécessaire (option disponible pour les fiches PDF).</li>
+            <li><strong>Champs libres</strong> : ne saisissez aucune donnée sensible dans les remarques ou motifs (ex. justificatif médical d'absence, situation personnelle ou handicap).</li>
+            <li><strong>Partage sécurisé</strong> : définissez un code d'accès et une date d'expiration sur vos liens partagés, et désactivez le partage dès la fin de la séance.</li>
+            <li><strong>Durée de conservation</strong> : supprimez les évaluations et soumissions dès qu'elles ne sont plus nécessaires (ex. fin d'année universitaire) après report dans l'ENT officiel.</li>
+          </ul>
+        </div>
+
+        <!-- Données locales & portabilité -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div>
+            <h3 class="text-sm font-extrabold text-slate-900">3. Stockage navigateur &amp; Portabilité</h3>
+            <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">
+              Sur un poste partagé (salle de TP), utilisez le bouton ci-dessous pour effacer immédiatement toutes les données locales enregistrées dans ce navigateur.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button
+              id="btnPrivacyExportAll"
+              type="button"
+              class="px-3.5 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition"
+            >
+              Exporter toutes mes données (.json)
+            </button>
+            <button
+              id="btnPurgeLocalData"
+              type="button"
+              class="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition"
+            >
+              Effacer les données locales de ce navigateur
+            </button>
+          </div>
+        </div>
+
+        <!-- Suppression du compte enseignant (mode serveur connecté) -->
+        <div id="privacyAccountSection" class="hidden bg-white rounded-2xl border border-rose-200 p-4 space-y-3">
+          <div>
+            <h3 class="text-sm font-extrabold text-rose-900">4. Suppression de mon compte enseignant (droit à l'effacement)</h3>
+            <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">
+              Compte connecté : <strong id="privacyAccountEmail" class="text-slate-900"></strong>. La suppression efface définitivement votre compte ainsi que vos évaluations et soumissions stockées sur le serveur.
+            </p>
+          </div>
+          <button
+            id="btnDeleteMyAccount"
+            type="button"
+            class="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition"
+          >
+            Supprimer définitivement mon compte
+          </button>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-slate-200 bg-white flex justify-end">
+        <button id="btnClosePrivacyBottom" type="button" class="px-5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 hover:bg-slate-800 text-white transition">
+          Fermer
+        </button>
       </div>
     </div>
   </div>

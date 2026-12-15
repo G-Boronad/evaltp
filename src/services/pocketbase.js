@@ -1,6 +1,6 @@
 import PocketBase, { BaseAuthStore } from 'pocketbase';
 import { EVALUATION_MODES, FIXED_SCALE } from '../core/constants.js';
-import { normalizeEvaluation } from '../models/evaluation.js';
+import { isEvaluationShareExpired, normalizeEvaluation } from '../models/evaluation.js';
 import { markStudentAbsent, markStudentPresent } from '../models/student.js';
 import { computeStudentScore, countStudentEvaluated } from './scoring.js';
 import { computeEvaluationStats } from './statistics.js';
@@ -34,6 +34,20 @@ export function validatePocketBaseUrl(rawUrl) {
 
 export function isValidRecordId(id) {
   return typeof id === 'string' && SAFE_RECORD_ID_RE.test(id);
+}
+
+/**
+ * Retourne true si l'URL utilise HTTP en clair vers un serveur distant (non-localhost).
+ */
+export function isInsecureRemoteHttpUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    if (parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host !== 'localhost' && host !== '127.0.0.1' && host !== '::1' && host !== '[::1]';
+  } catch {
+    return false;
+  }
 }
 
 export function getDefaultPocketBaseUrl() {
@@ -241,6 +255,28 @@ export function logoutTeacher() {
   pbClient.authStore.clear();
 }
 
+/**
+ * Supprime définitivement le compte enseignant connecté dans PocketBase
+ * (les évaluations et soumissions liées sont supprimées en cascade selon le schéma).
+ */
+export async function deleteCurrentTeacherAccount() {
+  const teacher = getCurrentTeacher();
+  if (!teacher || !isValidRecordId(teacher.id)) {
+    throw new Error('Aucun compte enseignant connecté.');
+  }
+  try {
+    await pbClient.collection('users').delete(teacher.id);
+    pbClient.authStore.clear();
+  } catch (err) {
+    throw new Error(
+      formatPocketBaseError(
+        err,
+        'Impossible de supprimer le compte. Vérifiez que la règle Delete de la collection « users » autorise un utilisateur à supprimer son propre compte (id = @request.auth.id).'
+      )
+    );
+  }
+}
+
 /* ==================== CONVERSION ÉVALUATIONS ==================== */
 
 export function evaluationToPbPayload(ev, ownerId) {
@@ -256,6 +292,9 @@ export function evaluationToPbPayload(ev, ownerId) {
     settings: {
       maxScore: ev.settings?.maxScore ?? 20,
       scale: { ...FIXED_SCALE },
+      shareExpiresAt: ev.settings?.shareExpiresAt || '',
+      sharePinHash: ev.settings?.sharePinHash || '',
+      sharePinSalt: ev.settings?.sharePinSalt || '',
     },
   };
 }
@@ -274,6 +313,9 @@ export function pbRecordToEvaluation(record) {
     settings: {
       maxScore: settings.maxScore,
       scale: settings.scale,
+      shareExpiresAt: settings.shareExpiresAt || '',
+      sharePinHash: settings.sharePinHash || '',
+      sharePinSalt: settings.sharePinSalt || '',
     },
     competencies: Array.isArray(record.competencies) ? record.competencies : [],
     students: Array.isArray(record.students) ? record.students : [],
@@ -313,14 +355,22 @@ export async function fetchSharedEvaluation(evalId) {
       throw new Error(`Serveur PocketBase introuvable à l'adresse ${pbClient.baseURL}.`);
     }
     const ev = pbRecordToEvaluation(record);
-    if (!ev.isActive && (!pbClient.authStore.isValid || pbClient.authStore.record?.id !== ev.owner)) {
+    const isOwnerViewing = pbClient.authStore.isValid && pbClient.authStore.record?.id === ev.owner;
+    if (!ev.isActive && !isOwnerViewing) {
       throw new Error("Cette évaluation n'est plus ouverte au partage.");
+    }
+    if (ev.isActive && isEvaluationShareExpired(ev) && !isOwnerViewing) {
+      throw new Error(
+        "Ce lien de partage a expiré. Demandez à l'enseignant responsable de le prolonger ou de le réactiver."
+      );
     }
     return ev;
   } catch (err) {
     if (
       err instanceof Error &&
-      (err.message.includes('ouverte au partage') || err.message.includes('Serveur PocketBase introuvable'))
+      (err.message.includes('ouverte au partage') ||
+        err.message.includes('a expiré') ||
+        err.message.includes('Serveur PocketBase introuvable'))
     ) {
       throw err;
     }
@@ -391,6 +441,13 @@ export async function toggleEvaluationShareInPb(ev, isActive) {
   try {
     const updated = await pbClient.collection('evaluations').update(ev.id, {
       is_shared: desired,
+      settings: {
+        maxScore: ev.settings?.maxScore ?? 20,
+        scale: { ...FIXED_SCALE },
+        shareExpiresAt: ev.settings?.shareExpiresAt || '',
+        sharePinHash: ev.settings?.sharePinHash || '',
+        sharePinSalt: ev.settings?.sharePinSalt || '',
+      },
     });
     if (!updated || !updated.id) {
       throw new Error(`Serveur PocketBase introuvable à l'adresse ${pbClient.baseURL}.`);
