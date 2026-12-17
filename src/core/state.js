@@ -1,8 +1,13 @@
 import { ALL_GROUPS_FILTER, DISPLAY_MODES } from './constants.js';
-import { loadPersistedState, savePersistedState } from './storage.js';
+import {
+  clearEvaluationLocalCaches,
+  loadPersistedState,
+  savePersistedState,
+} from './storage.js';
 import {
   deleteEvaluationInPb,
   fetchOwnerEvaluations,
+  fetchSharedEvaluationsList,
   saveEvaluationInPb,
   toggleEvaluationShareInPb,
 } from '../services/pocketbase.js';
@@ -15,11 +20,13 @@ export const state = {
   backendMode: 'pocketbase', // 'pocketbase' | 'local'
   currentUser: null,
   sharedEvalId: null,
+  pendingSharedEvalId: null,
   colleagueName: '',
   colleagueSubmitted: false,
   colleagueBaseline: null,
 
   evaluations: [],
+  sharedEvaluations: [],
   activeEvalId: null,
   selectedGroup: ALL_GROUPS_FILTER,
   searchQuery: '',
@@ -52,6 +59,7 @@ export function isPocketBaseMode() {
 export function initLocalState() {
   const loaded = loadPersistedState();
   state.evaluations = loaded.evaluations;
+  state.sharedEvaluations = [];
   state.activeEvalId = loaded.activeEvalId;
   return state;
 }
@@ -62,6 +70,7 @@ export function resetEvaluationsState() {
   }
   pbSyncTimers.clear();
   state.evaluations = [];
+  state.sharedEvaluations = [];
   state.activeEvalId = null;
   state.selectedGroup = ALL_GROUPS_FILTER;
   state.searchQuery = '';
@@ -76,6 +85,17 @@ export async function loadTeacherEvaluationsFromPb() {
     state.activeEvalId = null;
   }
   return evals;
+}
+
+export async function loadSharedEvaluationsFromPb() {
+  try {
+    const items = await fetchSharedEvaluationsList();
+    state.sharedEvaluations = items;
+    return items;
+  } catch {
+    state.sharedEvaluations = [];
+    return [];
+  }
 }
 
 export function persistState() {
@@ -248,6 +268,7 @@ export async function deleteEvaluationById(evalId) {
     notifyPersistence({ ok: true, synced: true });
   }
 
+  clearEvaluationLocalCaches(evalId);
   state.evaluations = state.evaluations.filter((ev) => ev.id !== evalId);
   if (state.activeEvalId === evalId) {
     state.activeEvalId = null;

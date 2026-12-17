@@ -35,6 +35,28 @@ export function normalizeEvaluation(raw) {
     });
   }
 
+  const rawSharedWith = ev.sharedWith ?? ev.shared_with;
+  const sharedWith = Array.isArray(rawSharedWith)
+    ? [...new Set(rawSharedWith.map((id) => String(id || '').trim()).filter(Boolean))]
+    : [];
+
+  const rawSharedGroups = ev.sharedGroups ?? ev.shared_groups;
+  const sharedGroups = Array.isArray(rawSharedGroups)
+    ? [...new Set(rawSharedGroups.map((g) => String(g || '').trim()).filter(Boolean))]
+    : [];
+
+  const shareExpiresAt =
+    typeof (ev.shareExpiresAt ?? ev.share_expires_at ?? ev.settings?.shareExpiresAt) === 'string'
+      ? String(ev.shareExpiresAt ?? ev.share_expires_at ?? ev.settings?.shareExpiresAt).trim()
+      : '';
+
+  const shareHideExisting =
+    ev.shareHideExisting !== undefined
+      ? Boolean(ev.shareHideExisting)
+      : ev.share_hide_existing !== undefined
+        ? Boolean(ev.share_hide_existing)
+        : true;
+
   return {
     id: ev.id || generateId('eval'),
     title: String(ev.title || 'Évaluation TP'),
@@ -42,6 +64,11 @@ export function normalizeEvaluation(raw) {
     updatedAt: ev.updatedAt || new Date().toISOString(),
     isActive: Boolean(ev.isActive ?? ev.is_shared ?? false),
     owner: String(ev.owner || ''),
+    ownerName: typeof ev.ownerName === 'string' ? ev.ownerName.trim() : '',
+    sharedWith,
+    sharedGroups,
+    shareHideExisting,
+    shareExpiresAt,
     pbSynced: Boolean(ev.pbSynced),
     competencies,
     students,
@@ -53,18 +80,12 @@ export function normalizeEvaluation(raw) {
     settings: {
       maxScore: sanitizePositiveNumber(ev.settings?.maxScore, DEFAULT_MAX_SCORE),
       scale: { ...FIXED_SCALE },
-      shareExpiresAt:
-        typeof ev.settings?.shareExpiresAt === 'string' ? ev.settings.shareExpiresAt.trim() : '',
-      sharePinHash:
-        typeof ev.settings?.sharePinHash === 'string' ? ev.settings.sharePinHash.trim() : '',
-      sharePinSalt:
-        typeof ev.settings?.sharePinSalt === 'string' ? ev.settings.sharePinSalt.trim() : '',
     },
   };
 }
 
 export function isEvaluationShareExpired(ev) {
-  const expiresAt = ev?.settings?.shareExpiresAt;
+  const expiresAt = ev?.shareExpiresAt || ev?.settings?.shareExpiresAt;
   if (!expiresAt) return false;
   const ts = Date.parse(expiresAt);
   if (Number.isNaN(ts)) return false;
@@ -79,20 +100,37 @@ export function createEvaluation(data) {
   });
 }
 
-export function duplicateEvaluation(orig) {
+export function duplicateEvaluation(orig, { keepStudentScores = false } = {}) {
   const cloned = deepClone(orig);
-  if (cloned.settings && typeof cloned.settings === 'object') {
-    cloned.settings.shareExpiresAt = '';
-    cloned.settings.sharePinHash = '';
-    cloned.settings.sharePinSalt = '';
-  }
+  const students = Array.isArray(cloned.students)
+    ? keepStudentScores
+      ? cloned.students
+      : cloned.students.map((s) => ({
+          ...s,
+          grades: {},
+          note: '',
+          malus: 0,
+          malusComment: '',
+          absent: false,
+          absentDate: '',
+        }))
+    : [];
+
   return normalizeEvaluation({
     ...cloned,
     id: generateId('eval'),
     title: `${orig.title} (copie)`,
     isActive: false,
     owner: '',
+    ownerName: '',
+    sharedWith: [],
+    sharedGroups: [],
+    shareHideExisting: true,
+    shareExpiresAt: '',
     pbSynced: false,
+    students,
+    subgroupNotes: keepStudentScores ? cloned.subgroupNotes || {} : {},
+    subgroupMalus: keepStudentScores ? cloned.subgroupMalus || {} : {},
     updatedAt: new Date().toISOString(),
   });
 }

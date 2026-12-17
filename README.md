@@ -13,7 +13,7 @@ Dès la fenêtre d'accueil, ÉvalTP propose deux modes adaptés à votre context
 - **Mode connecté au serveur (PocketBase)** :
   - Création et connexion à un compte enseignant.
   - Sauvegarde centralisée et synchronisation entre plusieurs appareils.
-  - Partage sécurisé d'une évaluation avec des collègues via un lien dédié (`?eval=ID`).
+  - Partage sécurisé d'une évaluation avec des collègues invités disposant d'un compte (filtrage par groupe, masquage des notes existantes et expiration côté serveur).
   - Réception et fusion des évaluations soumises par les collègues évaluateurs.
   - URL du serveur configurable directement depuis l'écran de connexion (avec vérification en direct de l'état du serveur).
 - **Mode local (hors connexion)** :
@@ -43,17 +43,18 @@ Dès la fenêtre d'accueil, ÉvalTP propose deux modes adaptés à votre context
 - **Déclaration d'absence** : possibilité de déclarer un étudiant absent en précisant la date concernée. L'évaluation de l'étudiant est alors annulée (affichée `ABS` dans les listes, bilans et exports) et automatiquement exclue des moyennes et statistiques de groupe.
 - **Remarques et appréciations** : saisie de commentaires individuels ou collectifs repris dans les exports et fiches PDF.
 
-### 3. Partage collaboratif avec des collègues (mode serveur)
-- Activation ou clôture du partage d'une évaluation en un clic, avec génération d'un lien sécurisé.
-- Les collègues évaluateurs accèdent directement à l'évaluation sans compte requis, peuvent consulter les **Paramètres en lecture seule** (barème, compétences, coefficients) sans risquer de les modifier, puis envoyer leurs évaluations.
-- L'enseignant responsable visualise les soumissions reçues et les intègre dans l'évaluation principale.
+### 3. Partage collaboratif avec des collègues (mode serveur, compte requis)
+- Invitation nominative de collègues disposant d'un compte enseignant (par adresse email), avec révocation individuelle à tout moment.
+- Options de minimisation appliquées côté serveur : masquage des notes/remarques déjà saisies (activé par défaut), limitation à certains groupes de TP et expiration automatique.
+- Les collègues invités retrouvent l'évaluation dans **Partagées avec moi** (ou via le lien direct `?eval=ID` après connexion), consultent les **Paramètres en lecture seule** (exports désactivés) et transmettent leurs notes.
+- L'enseignant responsable vérifie, résout les conflits éventuels et fusionne les soumissions dans l'évaluation principale (avec proposition de suppression après fusion).
 
 ### 4. Bilan, statistiques et exports
 - **Tableau de bilan** : vue synthétique de la promotion (moyenne, médiane, min/max, répartition et taux de réussite par compétence).
-- **Export Excel (`.xlsx`)** : classeur multi-onglets complet généré avec SheetJS.
-- **Export CSV (`.csv`)** : tableau directement exploitable dans tout tableur ou ENT.
-- **Fiches individuelles PDF** : génération d'un document PDF prêt à imprimer ou distribuer (1 page par étudiant, version nominative ou anonymisée par numéro).
-- **Sauvegarde / Restauration JSON** : archivage et transfert complet d'une ou plusieurs évaluations.
+- **Export Excel (`.xlsx`)** : classeur multi-onglets complet généré avec SheetJS (protégé contre l'injection de formules).
+- **Export CSV (`.csv`)** : tableau directement exploitable dans tout tableur ou ENT (protégé contre l'injection de formules).
+- **Fiches individuelles PDF** : génération d'un document PDF prêt à imprimer ou distribuer (1 page par étudiant, version nominative ou pseudonymisée par numéro).
+- **Sauvegarde / Restauration JSON** : archivage et transfert complet d'une ou plusieurs évaluations (fichier non chiffré à conserver sur un support sécurisé ; les partages sont désactivés à l'export et à la restauration).
 
 ---
 

@@ -3,15 +3,21 @@ services:
     image: ghcr.io/muchobien/pocketbase:0.25.9
     container_name: evaltp-pocketbase
     restart: unless-stopped
+    # Lié uniquement sur localhost : placez un reverse proxy HTTPS (Caddy, Nginx, Traefik) devant en production.
     ports:
-      - "8090:8090"
+      - "127.0.0.1:8090:8090"
+    environment:
+      # Optionnel : supprime automatiquement les évaluations non modifiées depuis N jours (0 = désactivé).
+      - EVALTP_RETENTION_DAYS=${EVALTP_RETENTION_DAYS:-0}
     volumes:
       - ./pb_data:/pb_data
       - ./pb_public:/pb_public
+      - ./pocketbase/pb_hooks:/pb_hooks:ro
     command:
       - "--http=0.0.0.0:8090"
       - "--dir=/pb_data"
       - "--publicDir=/pb_public"
+      - "--hooksDir=/pb_hooks"
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8090/api/health"]
       interval: 15s

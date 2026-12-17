@@ -1,9 +1,11 @@
+import { state } from '../core/state.js';
 import {
   checkPocketBaseHealth,
   getPocketBaseUrl,
-  isInsecureRemoteHttpUrl,
+  isRemoteHttpBlocked,
   loginTeacher,
   registerTeacher,
+  requestTeacherPasswordReset,
   savePocketBaseUrlPreference,
 } from '../services/pocketbase.js';
 import { openPrivacyModal } from './privacy-modal.js';
@@ -26,9 +28,15 @@ function setAuthError(message) {
 }
 
 function updateHttpWarning(url) {
+  const blocked = isRemoteHttpBlocked(url);
   const warnBox = document.getElementById('pbHttpWarning');
-  if (!warnBox) return;
-  warnBox.classList.toggle('hidden', !isInsecureRemoteHttpUrl(url));
+  if (warnBox) {
+    warnBox.classList.toggle('hidden', !blocked);
+  }
+  const btnLogin = document.getElementById('btnLoginSubmit');
+  const btnRegister = document.getElementById('btnRegisterSubmit');
+  if (btnLogin) btnLogin.disabled = blocked;
+  if (btnRegister) btnRegister.disabled = blocked;
 }
 
 function updateAuthTabs() {
@@ -63,6 +71,12 @@ export async function refreshPocketBaseHealthIndicator() {
   }
   updateHttpWarning(currentUrl);
 
+  if (isRemoteHttpBlocked(currentUrl)) {
+    if (dot) dot.className = 'w-2 h-2 rounded-full bg-rose-600';
+    if (label) label.textContent = `HTTP distant bloqué (${currentUrl})`;
+    return false;
+  }
+
   if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
   if (label) label.textContent = `Vérification de ${currentUrl}...`;
 
@@ -79,6 +93,10 @@ export async function refreshPocketBaseHealthIndicator() {
 
 export function renderAuthView() {
   updateAuthTabs();
+  const sharedNotice = document.getElementById('authSharedNotice');
+  if (sharedNotice) {
+    sharedNotice.classList.toggle('hidden', !state.pendingSharedEvalId);
+  }
   const currentUrl = getPocketBaseUrl();
   const urlInput = document.getElementById('pbServerUrlInput');
   if (urlInput) {
@@ -107,6 +125,25 @@ export function initAuthView({ onAuthenticated, onLocalMode }) {
 
   document.getElementById('btnTogglePbConfig')?.addEventListener('click', () => {
     document.getElementById('pbConfigPanel')?.classList.toggle('hidden');
+  });
+
+  document.getElementById('btnForgotPassword')?.addEventListener('click', async () => {
+    setAuthError('');
+    const email = document.getElementById('loginEmail')?.value || '';
+    if (!email.trim()) {
+      setAuthError('Saisissez votre adresse email ci-dessus puis cliquez sur « Mot de passe oublié ? ».');
+      document.getElementById('loginEmail')?.focus();
+      return;
+    }
+    try {
+      await requestTeacherPasswordReset(email);
+      showToast(
+        'Si un compte existe pour cette adresse, un email de réinitialisation a été envoyé.',
+        'info'
+      );
+    } catch (err) {
+      setAuthError(err.message || 'Impossible de demander la réinitialisation.');
+    }
   });
 
   document.getElementById('btnSavePbUrl')?.addEventListener('click', async () => {
@@ -148,7 +185,7 @@ export function initAuthView({ onAuthenticated, onLocalMode }) {
       setAuthError(err.message || 'Connexion impossible.');
     } finally {
       if (btn) {
-        btn.disabled = false;
+        btn.disabled = isRemoteHttpBlocked(getPocketBaseUrl());
         btn.textContent = 'Se connecter';
       }
     }
@@ -179,7 +216,7 @@ export function initAuthView({ onAuthenticated, onLocalMode }) {
       setAuthError(err.message || 'Impossible de créer le compte.');
     } finally {
       if (btn) {
-        btn.disabled = false;
+        btn.disabled = isRemoteHttpBlocked(getPocketBaseUrl());
         btn.textContent = 'Créer mon compte enseignant';
       }
     }

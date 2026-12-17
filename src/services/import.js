@@ -39,18 +39,19 @@ export function detectColumns(headers) {
     }
   });
 
-  // 2. Numéro d'étudiant (avant Nom pour éviter confusion avec "étudiant")
+  // 2. Numéro d'étudiant local (avant Nom pour éviter confusion avec "étudiant").
+  // L'INE (identifiant national) est volontairement exclu de la détection automatique (RGPD).
   normHeaders.forEach((h, i) => {
     if (i === groupIdx || i === subgroupIdx || !h) return;
     if (
       numberIdx === -1 &&
+      !h.split(' ').includes('ine') &&
       (h.includes('numero') ||
         h.includes('num ') ||
         h === 'num' ||
         h === 'n' ||
         h === 'id' ||
         h.includes('matricule') ||
-        h.includes('ine') ||
         h.includes('code etudiant'))
     ) {
       numberIdx = i;
@@ -77,10 +78,53 @@ export function detectColumns(headers) {
     }
   });
 
-  // Repli si colonne Nom non trouvée explicitement
-  if (nameIdx === -1) {
+  // Colonnes de données personnelles / sensibles fréquentes dans les exports ENT à ignorer (Art. 5.1.c)
+  const ignoredPersonalPatterns = [
+    'ine',
+    'email',
+    'e mail',
+    'mail',
+    'courriel',
+    'date de naissance',
+    'naissance',
+    'ddn',
+    'lieu de naissance',
+    'telephone',
+    'tel',
+    'portable',
+    'mobile',
+    'adresse',
+    'code postal',
+    'ville',
+    'sexe',
+    'genre',
+    'civilite',
+    'nationalite',
+    'boursier',
+    'bourse',
+    'handicap',
+    'amenagement',
+    'tiers temps',
+    'sante',
+    'medical',
+    'nss',
+    'securite sociale',
+  ];
+
+  const isIgnoredPersonalHeader = (norm) => {
+    const padded = ` ${norm} `;
+    return ignoredPersonalPatterns.some((pat) => padded.includes(` ${pat} `));
+  };
+
+  // Repli si ni Nom ni Numéro d'étudiant n'ont été trouvés explicitement
+  if (nameIdx === -1 && numberIdx === -1) {
     for (let i = 0; i < headers.length; i++) {
-      if (i !== groupIdx && i !== subgroupIdx && i !== numberIdx && String(headers[i] || '').trim()) {
+      if (
+        i !== groupIdx &&
+        i !== subgroupIdx &&
+        String(headers[i] || '').trim() &&
+        !isIgnoredPersonalHeader(normHeaders[i])
+      ) {
         nameIdx = i;
         break;
       }
@@ -91,6 +135,9 @@ export function detectColumns(headers) {
   const ignoredPatterns = [
     'note finale',
     'note',
+    'statut',
+    'date d absence',
+    'date absence',
     'remarque',
     'remarque collective',
     'remarque individuelle',
@@ -101,6 +148,7 @@ export function detectColumns(headers) {
   ];
 
   const competencyCols = [];
+  const ignoredPersonalCols = [];
   headers.forEach((rawH, i) => {
     if (
       i === groupIdx ||
@@ -114,6 +162,10 @@ export function detectColumns(headers) {
     const clean = String(rawH || '').trim();
     if (!clean) return;
     const norm = normHeaders[i];
+    if (isIgnoredPersonalHeader(norm)) {
+      ignoredPersonalCols.push(clean);
+      return;
+    }
     if (
       ignoredPatterns.some(
         (pat) => norm === pat || norm.startsWith('bonus malus') || norm.startsWith('motif bonus')
@@ -124,7 +176,15 @@ export function detectColumns(headers) {
     competencyCols.push({ index: i, name: clean });
   });
 
-  return { groupIdx, subgroupIdx, numberIdx, nameIdx, firstNameIdx, competencyCols };
+  return {
+    groupIdx,
+    subgroupIdx,
+    numberIdx,
+    nameIdx,
+    firstNameIdx,
+    competencyCols,
+    ignoredPersonalCols,
+  };
 }
 
 export function parseRowsIntoEvaluationDraft(rows, fileName, preferredMode = EVALUATION_MODES.INDIVIDUAL) {
@@ -135,8 +195,10 @@ export function parseRowsIntoEvaluationDraft(rows, fileName, preferredMode = EVA
   const headers = rows[0].map((cell) => String(cell ?? '').trim());
   const cols = detectColumns(headers);
 
-  if (cols.nameIdx === -1) {
-    throw new Error('Impossible de détecter la colonne "Nom" dans le fichier.');
+  if (cols.nameIdx === -1 && cols.numberIdx === -1) {
+    throw new Error(
+      'Impossible de détecter une colonne "Nom" ou "Numéro d’étudiant" dans le fichier.'
+    );
   }
   if (cols.competencyCols.length === 0) {
     throw new Error('Aucune colonne de compétence détectée après les colonnes d’identification.');
@@ -164,17 +226,17 @@ export function parseRowsIntoEvaluationDraft(rows, fileName, preferredMode = EVA
     const row = rows[r];
     if (!Array.isArray(row)) continue;
 
-    const rawName = String(row[cols.nameIdx] ?? '').trim();
+    const rawName = cols.nameIdx !== -1 ? String(row[cols.nameIdx] ?? '').trim() : '';
     const rawFirstName = cols.firstNameIdx !== -1 ? String(row[cols.firstNameIdx] ?? '').trim() : '';
+    const numberVal = cols.numberIdx !== -1 ? String(row[cols.numberIdx] ?? '').trim() : '';
     const fullName =
       rawFirstName && rawName
         ? `${rawName.toUpperCase()} ${rawFirstName}`
         : rawName || rawFirstName;
-    if (!fullName) continue;
+    if (!fullName && !numberVal) continue;
 
     const groupVal = cols.groupIdx !== -1 ? String(row[cols.groupIdx] ?? '').trim() : '';
     const subgroupVal = cols.subgroupIdx !== -1 ? String(row[cols.subgroupIdx] ?? '').trim() : '';
-    const numberVal = cols.numberIdx !== -1 ? String(row[cols.numberIdx] ?? '').trim() : '';
 
     const grades = {};
     cols.competencyCols.forEach((cCol, idx) => {
@@ -211,6 +273,7 @@ export function parseRowsIntoEvaluationDraft(rows, fileName, preferredMode = EVA
     students,
     rawFileName: fileName,
     suggestedTitle,
+    ignoredPersonalCols: cols.ignoredPersonalCols,
   };
 }
 

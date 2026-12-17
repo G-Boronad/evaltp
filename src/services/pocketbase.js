@@ -5,36 +5,16 @@ import { markStudentAbsent, markStudentPresent } from '../models/student.js';
 import { computeStudentScore, countStudentEvaluated } from './scoring.js';
 import { computeEvaluationStats } from './statistics.js';
 import { formatDateDayFr, formatScoreFr, formatSignedPointsFr } from '../utils/formatting.js';
-import { isValidGrade, sanitizeIsoDate, sanitizePoints } from '../utils/validation.js';
+import {
+  isValidGrade,
+  sanitizeIsoDate,
+  sanitizePoints,
+  validatePasswordStrength,
+} from '../utils/validation.js';
 
 const PB_URL_PREF_KEY = 'evaltp_pb_url_pref';
 const LOCAL_SUBMISSIONS_KEY = 'evaltp_local_submissions_v1';
 const SAFE_RECORD_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
-
-/**
- * Valide une URL de serveur PocketBase (http/https uniquement).
- */
-export function validatePocketBaseUrl(rawUrl) {
-  const trimmed = String(rawUrl || '').trim();
-  if (!trimmed) {
-    throw new Error("Veuillez saisir une URL de serveur PocketBase valide (ex. http://127.0.0.1:8090).");
-  }
-  let parsed;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new Error("Format d'URL invalide. Utilisez http:// ou https://.");
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Seuls les protocoles http:// et https:// sont autorisés.');
-  }
-  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
-  return `${parsed.origin}${normalizedPath}`;
-}
-
-export function isValidRecordId(id) {
-  return typeof id === 'string' && SAFE_RECORD_ID_RE.test(id);
-}
 
 /**
  * Retourne true si l'URL utilise HTTP en clair vers un serveur distant (non-localhost).
@@ -50,11 +30,47 @@ export function isInsecureRemoteHttpUrl(rawUrl) {
   }
 }
 
+export function isRemoteHttpBlocked(rawUrl) {
+  if (!isInsecureRemoteHttpUrl(rawUrl)) return false;
+  return import.meta.env?.VITE_ALLOW_REMOTE_HTTP !== 'true';
+}
+
+/**
+ * Valide une URL de serveur PocketBase (HTTPS requis pour tout serveur distant).
+ */
+export function validatePocketBaseUrl(rawUrl, { allowInsecureRemote = false } = {}) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) {
+    throw new Error("Veuillez saisir une URL de serveur PocketBase valide (ex. https://evaltp.mon-etablissement.fr).");
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Format d'URL invalide. Utilisez https:// (ou http://localhost en local).");
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Seuls les protocoles https:// et http:// (localhost) sont autorisés.');
+  }
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+  const cleanUrl = `${parsed.origin}${normalizedPath}`;
+  if (!allowInsecureRemote && isRemoteHttpBlocked(cleanUrl)) {
+    throw new Error(
+      'Connexion HTTP non chiffrée refusée vers un serveur distant (RGPD). Utilisez impérativement HTTPS.'
+    );
+  }
+  return cleanUrl;
+}
+
+export function isValidRecordId(id) {
+  return typeof id === 'string' && SAFE_RECORD_ID_RE.test(id);
+}
+
 export function getDefaultPocketBaseUrl() {
   try {
     const saved = localStorage.getItem(PB_URL_PREF_KEY);
     if (saved) {
-      return validatePocketBaseUrl(saved);
+      return validatePocketBaseUrl(saved, { allowInsecureRemote: true });
     }
   } catch {
     // Ignore invalid stored preference
@@ -63,7 +79,7 @@ export function getDefaultPocketBaseUrl() {
   const envUrl = import.meta.env?.VITE_POCKETBASE_URL;
   if (envUrl) {
     try {
-      return validatePocketBaseUrl(envUrl);
+      return validatePocketBaseUrl(envUrl, { allowInsecureRemote: true });
     } catch {
       // Ignore invalid env url
     }
@@ -102,13 +118,9 @@ let pbClient = new PocketBase(getDefaultPocketBaseUrl(), new BaseAuthStore());
 pbClient.autoCancellation(false);
 
 function recreatePbClient(url) {
-  const prevToken = pbClient.authStore.token;
-  const prevRecord = pbClient.authStore.record;
-  const store = new BaseAuthStore();
-  if (prevToken && prevRecord) {
-    store.save(prevToken, prevRecord);
-  }
-  pbClient = new PocketBase(url, store);
+  // Ne jamais transférer un jeton Bearer vers un autre serveur (RGPD / sécurité).
+  pbClient.authStore.clear();
+  pbClient = new PocketBase(url, new BaseAuthStore());
   pbClient.autoCancellation(false);
 }
 
@@ -124,7 +136,15 @@ export function getPocketBaseUrl() {
  * Vérifie si le serveur PocketBase répond sur /api/health.
  */
 export async function checkPocketBaseHealth(customUrl) {
-  const baseUrl = customUrl ? validatePocketBaseUrl(customUrl) : pbClient.baseURL;
+  let baseUrl;
+  try {
+    baseUrl = customUrl ? validatePocketBaseUrl(customUrl, { allowInsecureRemote: true }) : pbClient.baseURL;
+  } catch {
+    return { ok: false };
+  }
+  if (isRemoteHttpBlocked(baseUrl)) {
+    return { ok: false, blocked: true };
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
   try {
@@ -170,22 +190,25 @@ export function formatPocketBaseError(err, fallback = 'Erreur de communication a
   if (err.status === 404) {
     const rawMsg = String(err?.response?.message || err?.message || '').trim();
     const reqUrl = String(err?.url || '');
+    if (reqUrl.includes('/api/evaltp/')) {
+      return rawMsg || "Endpoint de partage introuvable (404). Vérifiez que les hooks PocketBase (pocketbase/pb_hooks) sont bien montés et que le serveur a redémarré.";
+    }
     const isSubmissionsReq = reqUrl.includes('/collections/submissions');
 
     if (rawMsg.toLowerCase().includes('missing collection context')) {
       if (isSubmissionsReq) {
-        return 'La collection PocketBase « submissions » est introuvable. Créez-la dans PocketBase (champs : evaluation, candidate_name, answers, score) ou importez pocketbase/pb_schema.json.';
+        return 'La collection PocketBase « submissions » est introuvable. Importez pocketbase/pb_schema.json.';
       }
       return 'Collection PocketBase introuvable. Vérifiez les collections créées dans votre interface PocketBase.';
     }
 
     if (isSubmissionsReq) {
-      return "Impossible d'enregistrer dans « submissions » (erreur 404). Vérifiez que la collection « submissions » existe dans PocketBase et que sa règle Create autorise le partage (evaluation.is_shared = true).";
+      return "Impossible d'enregistrer dans « submissions » (erreur 404). Vérifiez que pocketbase/pb_schema.json a bien été importé.";
     }
 
-    return 'Ressource introuvable ou accès désactivé.';
+    return rawMsg || 'Ressource introuvable ou accès désactivé.';
   }
-  return err?.message || fallback;
+  return err?.response?.message || err?.message || fallback;
 }
 
 /* ==================== AUTHENTIFICATION (users) ==================== */
@@ -206,7 +229,16 @@ export function isTeacherAuthenticated() {
   return Boolean(pbClient.authStore.isValid && pbClient.authStore.record?.id);
 }
 
+function assertSecureRemoteTransport() {
+  if (isRemoteHttpBlocked(pbClient.baseURL)) {
+    throw new Error(
+      `Connexion HTTP non chiffrée bloquée vers ${pbClient.baseURL}. Configurez une URL HTTPS avant de vous connecter.`
+    );
+  }
+}
+
 export async function loginTeacher(email, password) {
+  assertSecureRemoteTransport();
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || !password) {
     throw new Error('Veuillez renseigner votre email et votre mot de passe.');
@@ -220,6 +252,7 @@ export async function loginTeacher(email, password) {
 }
 
 export async function registerTeacher({ name, email, password, passwordConfirm }) {
+  assertSecureRemoteTransport();
   const cleanName = String(name || '').trim();
   const cleanEmail = String(email || '').trim().toLowerCase();
 
@@ -229,8 +262,9 @@ export async function registerTeacher({ name, email, password, passwordConfirm }
   if (!cleanEmail || !cleanEmail.includes('@')) {
     throw new Error('Veuillez indiquer une adresse email valide.');
   }
-  if (!password || password.length < 8) {
-    throw new Error('Le mot de passe doit contenir au moins 8 caractères.');
+  const pwdCheck = validatePasswordStrength(password);
+  if (!pwdCheck.valid) {
+    throw new Error(pwdCheck.error);
   }
   if (password !== passwordConfirm) {
     throw new Error('Les deux mots de passe ne correspondent pas.');
@@ -248,6 +282,70 @@ export async function registerTeacher({ name, email, password, passwordConfirm }
     return getCurrentTeacher();
   } catch (err) {
     throw new Error(formatPocketBaseError(err, 'Impossible de créer le compte enseignant.'));
+  }
+}
+
+export async function updateTeacherProfile({ name }) {
+  const teacher = getCurrentTeacher();
+  if (!teacher || !isValidRecordId(teacher.id)) {
+    throw new Error('Aucun compte enseignant connecté.');
+  }
+  const cleanName = String(name || '').trim();
+  if (!cleanName) {
+    throw new Error('Veuillez indiquer un nom valide.');
+  }
+  try {
+    await pbClient.collection('users').update(teacher.id, { name: cleanName });
+    await pbClient.collection('users').authRefresh();
+    return getCurrentTeacher();
+  } catch (err) {
+    throw new Error(formatPocketBaseError(err, 'Impossible de mettre à jour votre profil.'));
+  }
+}
+
+export async function changeTeacherPassword({ oldPassword, password, passwordConfirm }) {
+  const teacher = getCurrentTeacher();
+  if (!teacher || !isValidRecordId(teacher.id)) {
+    throw new Error('Aucun compte enseignant connecté.');
+  }
+  if (!oldPassword) {
+    throw new Error('Veuillez saisir votre mot de passe actuel.');
+  }
+  const pwdCheck = validatePasswordStrength(password);
+  if (!pwdCheck.valid) {
+    throw new Error(pwdCheck.error);
+  }
+  if (password !== passwordConfirm) {
+    throw new Error('Les deux nouveaux mots de passe ne correspondent pas.');
+  }
+  try {
+    await pbClient.collection('users').update(teacher.id, {
+      oldPassword,
+      password,
+      passwordConfirm,
+    });
+    await pbClient.collection('users').authWithPassword(teacher.email, password);
+    return getCurrentTeacher();
+  } catch (err) {
+    throw new Error(formatPocketBaseError(err, 'Impossible de modifier le mot de passe.'));
+  }
+}
+
+export async function requestTeacherPasswordReset(email) {
+  assertSecureRemoteTransport();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Veuillez saisir votre adresse email.');
+  }
+  try {
+    await pbClient.collection('users').requestPasswordReset(cleanEmail);
+  } catch (err) {
+    throw new Error(
+      formatPocketBaseError(
+        err,
+        'Impossible d’envoyer la demande de réinitialisation (vérifiez la configuration SMTP de PocketBase).'
+      )
+    );
   }
 }
 
@@ -285,6 +383,9 @@ export function evaluationToPbPayload(ev, ownerId) {
     title: String(ev.title || 'Évaluation TP').trim(),
     mode: ev.mode === EVALUATION_MODES.SUBGROUP ? EVALUATION_MODES.SUBGROUP : EVALUATION_MODES.INDIVIDUAL,
     is_shared: Boolean(ev.isActive),
+    share_expires_at: ev.shareExpiresAt || '',
+    shared_groups: Array.isArray(ev.sharedGroups) ? ev.sharedGroups : [],
+    share_hide_existing: Boolean(ev.shareHideExisting),
     competencies: Array.isArray(ev.competencies) ? ev.competencies : [],
     students: Array.isArray(ev.students) ? ev.students : [],
     subgroupNotes: ev.subgroupNotes && typeof ev.subgroupNotes === 'object' ? ev.subgroupNotes : {},
@@ -292,9 +393,6 @@ export function evaluationToPbPayload(ev, ownerId) {
     settings: {
       maxScore: ev.settings?.maxScore ?? 20,
       scale: { ...FIXED_SCALE },
-      shareExpiresAt: ev.settings?.shareExpiresAt || '',
-      sharePinHash: ev.settings?.sharePinHash || '',
-      sharePinSalt: ev.settings?.sharePinSalt || '',
     },
   };
 }
@@ -306,16 +404,19 @@ export function pbRecordToEvaluation(record) {
     id: record.id,
     title: record.title || 'Évaluation TP',
     owner: record.owner || '',
+    ownerName: record.ownerName || '',
     isActive: Boolean(record.is_shared),
+    sharedWith: Array.isArray(record.shared_with) ? record.shared_with : [],
+    sharedGroups: Array.isArray(record.shared_groups) ? record.shared_groups : [],
+    shareHideExisting:
+      record.share_hide_existing !== undefined ? Boolean(record.share_hide_existing) : true,
+    shareExpiresAt: record.share_expires_at || '',
     pbSynced: true,
     updatedAt: record.updated || record.created || new Date().toISOString(),
     mode: record.mode || settings.mode || EVALUATION_MODES.INDIVIDUAL,
     settings: {
       maxScore: settings.maxScore,
       scale: settings.scale,
-      shareExpiresAt: settings.shareExpiresAt || '',
-      sharePinHash: settings.sharePinHash || '',
-      sharePinSalt: settings.sharePinSalt || '',
     },
     competencies: Array.isArray(record.competencies) ? record.competencies : [],
     students: Array.isArray(record.students) ? record.students : [],
@@ -345,41 +446,101 @@ export async function fetchOwnerEvaluations() {
   }
 }
 
+/**
+ * Liste les évaluations partagées avec le compte enseignant connecté (hook PocketBase).
+ */
+export async function fetchSharedEvaluationsList() {
+  if (!isTeacherAuthenticated()) return [];
+  try {
+    const res = await pbClient.send('/api/evaltp/shared', { method: 'GET' });
+    return Array.isArray(res?.items) ? res.items : [];
+  } catch (err) {
+    throw new Error(formatPocketBaseError(err, 'Impossible de charger les évaluations partagées.'));
+  }
+}
+
+/**
+ * Récupère une évaluation partagée filtrée côté serveur (groupes + masquage des notes).
+ * Nécessite une authentification sur un compte invité (ou propriétaire).
+ */
 export async function fetchSharedEvaluation(evalId) {
+  if (!isTeacherAuthenticated()) {
+    throw new Error('Veuillez vous connecter à votre compte enseignant pour accéder à cette évaluation.');
+  }
   if (!isValidRecordId(evalId)) {
     throw new Error("Identifiant d'évaluation invalide.");
   }
   try {
-    const record = await pbClient.collection('evaluations').getOne(evalId);
+    const record = await pbClient.send(`/api/evaltp/shared/${encodeURIComponent(evalId)}`, {
+      method: 'GET',
+    });
     if (!record || !record.id) {
-      throw new Error(`Serveur PocketBase introuvable à l'adresse ${pbClient.baseURL}.`);
+      throw new Error("Cette évaluation est introuvable ou vous n'y avez pas accès.");
     }
     const ev = pbRecordToEvaluation(record);
-    const isOwnerViewing = pbClient.authStore.isValid && pbClient.authStore.record?.id === ev.owner;
+    const isOwnerViewing = pbClient.authStore.record?.id === ev.owner;
     if (!ev.isActive && !isOwnerViewing) {
       throw new Error("Cette évaluation n'est plus ouverte au partage.");
     }
     if (ev.isActive && isEvaluationShareExpired(ev) && !isOwnerViewing) {
-      throw new Error(
-        "Ce lien de partage a expiré. Demandez à l'enseignant responsable de le prolonger ou de le réactiver."
-      );
+      throw new Error("Le partage de cette évaluation a expiré.");
     }
     return ev;
   } catch (err) {
-    if (
-      err instanceof Error &&
-      (err.message.includes('ouverte au partage') ||
-        err.message.includes('a expiré') ||
-        err.message.includes('Serveur PocketBase introuvable'))
-    ) {
-      throw err;
-    }
     throw new Error(
       formatPocketBaseError(
         err,
-        "Impossible de charger cette évaluation. Le lien est peut-être expiré ou désactivé par l'enseignant."
+        "Impossible de charger cette évaluation partagée. Vérifiez que vous êtes bien invité et que le partage est actif."
       )
     );
+  }
+}
+
+export async function fetchEvaluationCollaborators(evalId) {
+  if (!isValidRecordId(evalId)) return [];
+  try {
+    const res = await pbClient.send(
+      `/api/evaltp/evaluations/${encodeURIComponent(evalId)}/collaborators`,
+      { method: 'GET' }
+    );
+    return Array.isArray(res?.items) ? res.items : [];
+  } catch (err) {
+    throw new Error(formatPocketBaseError(err, 'Impossible de charger la liste des collègues invités.'));
+  }
+}
+
+export async function addEvaluationCollaborator(evalId, email) {
+  if (!isValidRecordId(evalId)) {
+    throw new Error("Identifiant d'évaluation invalide.");
+  }
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Veuillez saisir une adresse email valide.');
+  }
+  try {
+    return await pbClient.send(
+      `/api/evaltp/evaluations/${encodeURIComponent(evalId)}/collaborators`,
+      {
+        method: 'POST',
+        body: { email: cleanEmail },
+      }
+    );
+  } catch (err) {
+    throw new Error(formatPocketBaseError(err, "Impossible d'inviter ce collègue."));
+  }
+}
+
+export async function removeEvaluationCollaborator(evalId, userId) {
+  if (!isValidRecordId(evalId) || !isValidRecordId(userId)) {
+    throw new Error('Identifiant invalide.');
+  }
+  try {
+    return await pbClient.send(
+      `/api/evaltp/evaluations/${encodeURIComponent(evalId)}/collaborators/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' }
+    );
+  } catch (err) {
+    throw new Error(formatPocketBaseError(err, "Impossible de révoquer l'accès de ce collègue."));
   }
 }
 
@@ -405,6 +566,9 @@ export async function saveEvaluationInPb(ev) {
     if (typeof savedRecord.is_shared === 'boolean') {
       ev.isActive = savedRecord.is_shared;
     }
+    if (Array.isArray(savedRecord.shared_with)) {
+      ev.sharedWith = savedRecord.shared_with;
+    }
     ev.pbSynced = true;
     ev.updatedAt = savedRecord.updated || new Date().toISOString();
     return ev;
@@ -425,12 +589,6 @@ export async function toggleEvaluationShareInPb(ev, isActive) {
     ev.isActive = desired;
     try {
       await saveEvaluationInPb(ev);
-      if (ev.isActive !== desired) {
-        ev.isActive = prevActive;
-        throw new Error(
-          'Le champ booléen « is_shared » semble manquant dans la collection PocketBase « evaluations ».'
-        );
-      }
       return ev;
     } catch (err) {
       ev.isActive = prevActive;
@@ -441,28 +599,23 @@ export async function toggleEvaluationShareInPb(ev, isActive) {
   try {
     const updated = await pbClient.collection('evaluations').update(ev.id, {
       is_shared: desired,
-      settings: {
-        maxScore: ev.settings?.maxScore ?? 20,
-        scale: { ...FIXED_SCALE },
-        shareExpiresAt: ev.settings?.shareExpiresAt || '',
-        sharePinHash: ev.settings?.sharePinHash || '',
-        sharePinSalt: ev.settings?.sharePinSalt || '',
-      },
+      share_expires_at: ev.shareExpiresAt || '',
+      shared_groups: Array.isArray(ev.sharedGroups) ? ev.sharedGroups : [],
+      share_hide_existing: Boolean(ev.shareHideExisting),
     });
     if (!updated || !updated.id) {
       throw new Error(`Serveur PocketBase introuvable à l'adresse ${pbClient.baseURL}.`);
     }
-    if (typeof updated.is_shared !== 'boolean') {
-      throw new Error(
-        'Le champ booléen « is_shared » est absent de la collection PocketBase « evaluations ».'
-      );
-    }
-    ev.isActive = updated.is_shared;
+    ev.isActive = Boolean(updated.is_shared);
     ev.updatedAt = updated.updated || new Date().toISOString();
     return ev;
   } catch (err) {
     throw new Error(formatPocketBaseError(err, 'Impossible de modifier le statut de partage.'));
   }
+}
+
+export async function updateEvaluationShareSettingsInPb(ev) {
+  return toggleEvaluationShareInPb(ev, ev.isActive);
 }
 
 export async function deleteEvaluationInPb(evalId) {
@@ -628,7 +781,11 @@ export function buildSubmissionPayload(ev, evaluatorName, baselineEv = null) {
 }
 
 export async function submitColleagueEvaluationInPb(ev, evaluatorName, baselineEv = null) {
-  const cleanName = String(evaluatorName || '').trim();
+  const teacher = getCurrentTeacher();
+  if (!teacher || !isValidRecordId(teacher.id)) {
+    throw new Error('Connexion à un compte enseignant requise pour transmettre vos évaluations.');
+  }
+  const cleanName = String(evaluatorName || teacher.name || teacher.email || '').trim();
   if (!cleanName) {
     throw new Error('Veuillez renseigner votre nom avant de soumettre vos évaluations.');
   }
@@ -636,7 +793,10 @@ export async function submitColleagueEvaluationInPb(ev, evaluatorName, baselineE
     throw new Error("Identifiant d'évaluation invalide.");
   }
 
-  const payload = buildSubmissionPayload(ev, cleanName, baselineEv);
+  const payload = {
+    ...buildSubmissionPayload(ev, cleanName, baselineEv),
+    evaluator: teacher.id,
+  };
   if (
     payload.answers.students.length === 0 &&
     Object.keys(payload.answers.subgroupNotes).length === 0 &&
@@ -659,7 +819,7 @@ export async function submitColleagueEvaluationInPb(ev, evaluatorName, baselineE
     throw new Error(
       formatPocketBaseError(
         err,
-        "Impossible d'envoyer vos évaluations. Le partage a peut-être été fermé par l'enseignant."
+        "Impossible d'envoyer vos évaluations. Vérifiez que vous êtes bien invité et que le partage est toujours actif."
       )
     );
   }
@@ -675,6 +835,22 @@ export async function fetchSubmissionsInPb(evalId) {
     return Array.isArray(records) ? records.filter((r) => r && r.id) : [];
   } catch (err) {
     throw new Error(formatPocketBaseError(err, 'Impossible de récupérer les évaluations reçues.'));
+  }
+}
+
+/**
+ * Récupère l'ensemble des soumissions accessibles au compte connecté
+ * (reçues sur ses évaluations + envoyées en tant que collègue) pour la portabilité RGPD (Art. 20).
+ */
+export async function fetchAllTeacherSubmissions() {
+  if (!isTeacherAuthenticated()) return [];
+  try {
+    const records = await pbClient.collection('submissions').getFullList({
+      sort: '-created',
+    });
+    return Array.isArray(records) ? records.filter((r) => r && r.id) : [];
+  } catch {
+    return [];
   }
 }
 

@@ -6,3 +6,5 @@ coverage/
 *.log
 .env*
 !.env.example
+pb_data/
+pb_public/

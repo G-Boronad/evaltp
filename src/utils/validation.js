@@ -62,3 +62,36 @@ export function validateBackupPayload(parsed) {
     evaluations,
   };
 }
+
+export const MIN_PASSWORD_LENGTH = 12;
+
+/**
+ * Vérifie la robustesse d'un mot de passe selon les recommandations CNIL :
+ * - au moins 12 caractères avec au moins 3 catégories parmi (minuscules, majuscules, chiffres, symboles),
+ * - ou une phrase de passe d'au moins 14 caractères.
+ */
+export function validatePasswordStrength(password) {
+  const pwd = String(password || '');
+  if (pwd.length < MIN_PASSWORD_LENGTH) {
+    return {
+      valid: false,
+      error: `Le mot de passe doit contenir au moins ${MIN_PASSWORD_LENGTH} caractères.`,
+    };
+  }
+  if (pwd.length >= 14) {
+    return { valid: true };
+  }
+  let classes = 0;
+  if (/[a-z]/.test(pwd)) classes++;
+  if (/[A-Z]/.test(pwd)) classes++;
+  if (/[0-9]/.test(pwd)) classes++;
+  if (/[^a-zA-Z0-9]/.test(pwd)) classes++;
+  if (classes < 3) {
+    return {
+      valid: false,
+      error:
+        'Utilisez au moins 3 types de caractères (minuscules, majuscules, chiffres, symboles) ou une phrase de passe de 14 caractères minimum.',
+    };
+  }
+  return { valid: true };
+}

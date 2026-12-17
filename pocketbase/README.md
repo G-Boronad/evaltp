@@ -1,6 +1,10 @@
-# Déploiement d'ÉvalTP avec PocketBase
+# Déploiement d'ÉvalTP avec PocketBase (conforme RGPD)
 
-## 1. Compiler l'application web dans `pb_public/`
+## 1. Configurer les variables d'environnement (`.env`)
+
+Copiez `.env.example` vers `.env` et renseignez les mentions légales de votre établissement (`VITE_CONTROLLER_NAME`, `VITE_CONTROLLER_ADDRESS`, `VITE_DPO_EMAIL`, `VITE_LEGAL_BASIS`, `VITE_HOSTING_LOCATION`, `VITE_RETENTION_PERIOD`, `VITE_INACTIVITY_TIMEOUT_MIN`).
+
+## 2. Compiler l'application web dans `pb_public/`
 
 ```bash
 npm install
@@ -8,59 +12,47 @@ npm run build
 rm -rf pb_public && cp -r dist pb_public
 ```
 
-## 2. Démarrer PocketBase avec Docker
+## 3. Démarrer PocketBase avec Docker
 
 ```bash
 docker compose up -d
 ```
 
-L'interface d'administration PocketBase est accessible sur : `http://votre-serveur:8090/_/`
-L'application ÉvalTP est servie automatiquement sur : `http://votre-serveur:8090/`
+Le `docker-compose.yml` lie PocketBase **uniquement sur `127.0.0.1:8090`** et monte `./pocketbase/pb_hooks` en lecture seule (`--hooksDir=/pb_hooks`).
 
-## 3. Collections et règles API PocketBase
+Placez un reverse proxy HTTPS (Caddy, Nginx, Traefik) devant le port `8090`. Un exemple prêt à l'emploi avec en-têtes de sécurité (HSTS, CSP, `Referrer-Policy: no-referrer`, etc.) est fourni dans [`pocketbase/Caddyfile.example`](Caddyfile.example).
+
+## 4. Collections, règles API et hooks serveur
+
+Importez [`pocketbase/pb_schema.json`](pb_schema.json) dans l'interface d'administration PocketBase (*Settings → Import collections*).
 
 ### Collection `evaluations`
-Champs :
-- `owner` (Relation vers `users`, Max select : 1)
-- `title` (Text)
-- `mode` (Text)
-- `is_shared` (Bool)
-- `competencies` (JSON)
-- `students` (JSON)
-- `subgroupNotes` (JSON)
-- `subgroupMalus` (JSON)
-- `settings` (JSON)
-
-Règles API :
-- **List** : `@request.auth.id = owner.id`
-- **View** : `is_shared = true || @request.auth.id = owner.id`
-- **Create** : `@request.auth.id != ""`
-- **Update** : `@request.auth.id = owner.id`
-- **Delete** : `@request.auth.id = owner.id`
+- **List / View / Delete** : `@request.auth.id = owner.id` (aucun accès anonyme).
+- **Create** : `@request.auth.id != "" && @request.body.owner = @request.auth.id`.
+- **Update** : `@request.auth.id = owner.id && (@request.body.owner:isset = false || @request.body.owner = @request.auth.id)`.
+- Champs de partage : `is_shared` (Bool), `shared_with` (Relation multiple vers `users`), `share_expires_at` (Date), `shared_groups` (JSON), `share_hide_existing` (Bool).
 
 ### Collection `submissions`
-Champs :
-- `evaluation` (Relation vers `evaluations`, Max select : 1)
-- `candidate_name` (Text)
-- `answers` (JSON)
-- `score` (Number)
+- **List / View / Delete** : `@request.auth.id = evaluation.owner.id || @request.auth.id = evaluator.id`.
+- **Create** : réservé aux comptes authentifiés invités (`evaluator = @request.auth.id`, `evaluation.is_shared = true`, invité ou propriétaire, partage non expiré).
+- **Update** : verrouillé (`null`, admin uniquement).
 
-Règles API :
-- **List** : `@request.auth.id = evaluation.owner.id`
-- **View** : `@request.auth.id = evaluation.owner.id`
-- **Create** : `evaluation.is_shared = true`
-- **Update** : Verrouillé (admin uniquement)
-- **Delete** : `@request.auth.id = evaluation.owner.id`
+### Hooks serveur (`pocketbase/pb_hooks/evaltp.pb.js`)
+- `GET /api/evaltp/shared` : liste les évaluations partagées avec le compte connecté.
+- `GET /api/evaltp/shared/{id}` : renvoie l'évaluation filtrée côté serveur (groupes autorisés et masquage des notes/remarques déjà saisies).
+- `GET/POST/DELETE /api/evaltp/evaluations/{id}/collaborators` : gestion des collègues invités par adresse email (propriétaire uniquement, sans exposer l'annuaire `users`).
+- **Tâches planifiées (cron)** :
+  - Désactivation horaire automatique des partages expirés (`evaltp_expire_shares`).
+  - Purge quotidienne optionnelle des évaluations inactives depuis `EVALTP_RETENTION_DAYS` jours (`evaltp_retention_cleanup`, désactivée par défaut à `0`).
 
-Un fichier prêt à importer est disponible dans `pocketbase/pb_schema.json` (*Settings → Import collections*).
+## 5. Checklist RGPD sur la collection système `users`
 
-## 4. Développement local avec Vite
-
-Si vous lancez PocketBase en local (`http://127.0.0.1:8090`) et Vite sur le port `3000`, définissez `VITE_POCKETBASE_URL="http://127.0.0.1:8090"` dans votre `.env` ou renseignez l'URL directement depuis l'écran de connexion de l'application.
-
-## 5. Bonnes pratiques RGPD en production
-
-- **HTTPS obligatoire** : placez PocketBase derrière un reverse proxy TLS (Caddy, Nginx, Traefik) afin que toutes les connexions utilisent `https://`.
-- **Suppression de compte enseignant (Art. 17)** : dans la collection système `users`, vérifiez que la règle **Delete** vaut `id = @request.auth.id` pour permettre à chaque enseignant de supprimer son propre compte depuis la fenêtre *RGPD & Compte* (les évaluations et soumissions liées sont supprimées en cascade).
-- **Inscriptions maîtrisées** : si le serveur est réservé à une équipe pédagogique précise, verrouillez la règle **Create** de la collection `users` (création des comptes par l'administrateur ou filtrage par domaine email de l'établissement).
-
+Dans l'interface d'administration PocketBase (*Collections → users → API Rules / Options*) :
+- **List / View** : `id = @request.auth.id` (empêche l'énumération des comptes enseignants).
+- **Create** : verrouillez à `null` (création par l'admin) ou restreignez au domaine email de l'établissement (ex. `@request.body.email:lower ~ "%@univ-exemple.fr"`).
+- **Update** : `id = @request.auth.id` (permet la rectification du nom et du mot de passe, Art. 16).
+- **Delete** : `id = @request.auth.id` (permet la suppression de compte en cascade, Art. 17).
+- **Mot de passe** : réglez la longueur minimale sur **12 caractères** côté PocketBase (cohérent avec le frontend et la CNIL).
+- **Rate limiting** : activez le *Rate limiting* dans *Settings → Application* (recommandé pour `/api/collections/users/auth-with-password` et `/api/evaltp/`).
+- **Journaux** : vérifiez la durée de rétention des logs dans *Settings → Logs* (7 jours par défaut) et réduisez la durée de vie du jeton d'authentification si souhaité.
+- **SMTP** : configurez un serveur SMTP dans *Settings → Mail settings* si vous souhaitez activer la réinitialisation de mot de passe et la vérification d'email.

@@ -1,5 +1,5 @@
 import { GRADES } from '../core/constants.js';
-import { getActiveEvaluation, state, touchEvaluation } from '../core/state.js';
+import { getActiveEvaluation, isColleagueMode, state, touchEvaluation } from '../core/state.js';
 import {
   hasStudentEvaluationData,
   markStudentAbsent,
@@ -15,6 +15,7 @@ import { openConfirm, renderMalusPill, showToast, updateSwitchVisual } from './u
 let currentStudentId = null;
 let onCloseCallback = null;
 let stuMalusOpen = false;
+let stuManageOpen = false;
 
 function hasStudentMalusData(stu) {
   if (!stu || stu.absent) return false;
@@ -151,6 +152,26 @@ export function renderStudentModal() {
   document.getElementById('stuModalNote').value = stu.note || '';
   renderStuMalusToggleUI(stu);
 
+  const manageWrap = document.getElementById('stuModalGdprManageWrap');
+  const managePanel = document.getElementById('stuModalManagePanel');
+  const canManage = !isColleagueMode();
+  if (manageWrap) {
+    manageWrap.classList.toggle('hidden', !canManage);
+  }
+  if (managePanel) {
+    managePanel.classList.toggle('hidden', !canManage || !stuManageOpen);
+  }
+  if (canManage) {
+    const nameInp = document.getElementById('stuEditName');
+    const numInp = document.getElementById('stuEditNumber');
+    const grpInp = document.getElementById('stuEditGroup');
+    const sgInp = document.getElementById('stuEditSubgroup');
+    if (nameInp) nameInp.value = stu.name || '';
+    if (numInp) numInp.value = stu.studentNumber || '';
+    if (grpInp) grpInp.value = stu.group || '';
+    if (sgInp) sgInp.value = stu.subgroup || '';
+  }
+
   const btnPrev = document.getElementById('btnPrevStudent');
   const btnNext = document.getElementById('btnNextStudent');
   const posEl = document.getElementById('stuModalPosition');
@@ -172,6 +193,7 @@ export function openStudentModal(studentId) {
   currentStudentId = studentId;
   const stu = ev.students.find((s) => s.id === studentId);
   stuMalusOpen = hasStudentMalusData(stu);
+  stuManageOpen = false;
   renderStudentModal();
   document.getElementById('studentModal')?.classList.remove('hidden');
 }
@@ -305,6 +327,61 @@ export function initStudentModal({ onClose }) {
     touchEvaluation(ev);
   });
 
+  document.getElementById('btnToggleStuManage')?.addEventListener('click', () => {
+    if (isColleagueMode()) return;
+    stuManageOpen = !stuManageOpen;
+    document.getElementById('stuModalManagePanel')?.classList.toggle('hidden', !stuManageOpen);
+  });
+
+  document.getElementById('btnSaveStuIdentity')?.addEventListener('click', () => {
+    if (isColleagueMode()) return;
+    const ev = getActiveEvaluation();
+    const stu = ev?.students.find((s) => s.id === currentStudentId);
+    if (!ev || !stu) return;
+
+    const nextName = String(document.getElementById('stuEditName')?.value || '').trim();
+    const nextNumber = String(document.getElementById('stuEditNumber')?.value || '').trim();
+    const nextGroup = String(document.getElementById('stuEditGroup')?.value || '').trim();
+    const nextSubgroup = String(document.getElementById('stuEditSubgroup')?.value || '').trim();
+
+    if (!nextName && !nextNumber) {
+      showToast('Indiquez au moins un nom ou un numéro d’étudiant.', 'error');
+      return;
+    }
+
+    stu.name = nextName || `Étudiant n° ${nextNumber}`;
+    stu.studentNumber = nextNumber;
+    stu.group = nextGroup || 'Groupe principal';
+    stu.subgroup = nextSubgroup;
+    touchEvaluation(ev, true);
+    renderStudentModal();
+    showToast("Fiche d'identité de l'étudiant rectifiée.", 'success');
+  });
+
+  document.getElementById('btnDeleteStu')?.addEventListener('click', () => {
+    if (isColleagueMode()) return;
+    const ev = getActiveEvaluation();
+    const stu = ev?.students.find((s) => s.id === currentStudentId);
+    if (!ev || !stu) return;
+
+    openConfirm(
+      'Supprimer définitivement cet étudiant ?',
+      `L'étudiant « ${stu.name} » ainsi que ses notes, bonus/malus, remarques et absences seront retirés de cette évaluation. (Pensez aussi à supprimer d'éventuelles soumissions collègues non fusionnées le concernant.)`,
+      () => {
+        ev.students = ev.students.filter((s) => s.id !== stu.id);
+        touchEvaluation(ev, true);
+        stuManageOpen = false;
+        closeStudentModal();
+        showToast('Étudiant supprimé de cette évaluation.', 'info');
+      },
+      'Supprimer cet étudiant',
+      {
+        requireCheck: true,
+        checkLabel: 'Je confirme la suppression définitive de cet étudiant (RGPD Art. 17).',
+      }
+    );
+  });
+
   document.getElementById('btnPrevStudent')?.addEventListener('click', () => {
     const ev = getActiveEvaluation();
     if (!ev) return;
@@ -313,6 +390,7 @@ export function initStudentModal({ onClose }) {
     if (idx > 0) {
       currentStudentId = filtered[idx - 1].id;
       stuMalusOpen = hasStudentMalusData(filtered[idx - 1]);
+      stuManageOpen = false;
       renderStudentModal();
     }
   });
@@ -325,6 +403,7 @@ export function initStudentModal({ onClose }) {
     if (idx !== -1 && idx < filtered.length - 1) {
       currentStudentId = filtered[idx + 1].id;
       stuMalusOpen = hasStudentMalusData(filtered[idx + 1]);
+      stuManageOpen = false;
       renderStudentModal();
     }
   });

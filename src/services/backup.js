@@ -3,34 +3,69 @@ import { normalizeEvaluation } from '../models/evaluation.js';
 import { formatIsoDateDay } from '../utils/formatting.js';
 import { validateBackupPayload } from '../utils/validation.js';
 
-/**
- * Construit le payload JSON versionné (Principe 4 : versionner les données).
- */
-export function createBackupPayload(evaluations) {
-  const now = new Date();
+function stripSharingAndServerMeta(ev) {
+  const norm = normalizeEvaluation(ev);
   return {
+    id: norm.id,
+    title: norm.title,
+    mode: norm.mode,
+    updatedAt: norm.updatedAt,
+    isActive: false,
+    competencies: norm.competencies,
+    students: norm.students,
+    subgroupNotes: norm.subgroupNotes,
+    subgroupMalus: norm.subgroupMalus,
+    settings: norm.settings,
+  };
+}
+
+/**
+ * Construit le payload JSON versionné (sans données de partage actives ni métadonnées serveur).
+ * En mode portabilité RGPD (Art. 20), peut également inclure le profil enseignant et les soumissions.
+ */
+export function createBackupPayload(evaluations, { teacher = null, submissions = null } = {}) {
+  const now = new Date();
+  const payload = {
     schemaVersion: SCHEMA_VERSION,
     app: APP_NAME,
     exportDate: formatIsoDateDay(now),
     exportedAt: now.toISOString(),
-    evaluations,
+    evaluations: (Array.isArray(evaluations) ? evaluations : []).map(stripSharingAndServerMeta),
   };
+
+  if (teacher && typeof teacher === 'object') {
+    payload.account = {
+      id: teacher.id || '',
+      name: teacher.name || '',
+      email: teacher.email || '',
+    };
+  }
+
+  if (Array.isArray(submissions)) {
+    payload.submissions = submissions;
+  }
+
+  return payload;
 }
 
-export function downloadBackupJson(evaluations) {
-  if (!Array.isArray(evaluations) || evaluations.length === 0) {
+export function downloadBackupJson(
+  evaluations,
+  { teacher = null, submissions = null, filenamePrefix = 'EvalTP_Sauvegarde' } = {}
+) {
+  const list = Array.isArray(evaluations) ? evaluations : [];
+  if (list.length === 0 && !teacher && (!Array.isArray(submissions) || submissions.length === 0)) {
     return { ok: false, error: 'Aucune évaluation à sauvegarder.' };
   }
 
-  const payload = createBackupPayload(evaluations);
+  const payload = createBackupPayload(list, { teacher, submissions });
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `EvalTP_Sauvegarde_${payload.exportDate}.json`;
+  a.download = `${filenamePrefix}_${payload.exportDate}.json`;
   a.click();
   URL.revokeObjectURL(url);
-  return { ok: true, count: evaluations.length };
+  return { ok: true, count: list.length };
 }
 
 export function parseBackupJsonText(jsonText) {
@@ -42,7 +77,19 @@ export function parseBackupJsonText(jsonText) {
 
   return {
     schemaVersion: check.schemaVersion,
-    evaluations: check.evaluations.map(normalizeEvaluation),
+    evaluations: check.evaluations.map((raw) =>
+      normalizeEvaluation({
+        ...raw,
+        isActive: false,
+        is_shared: false,
+        owner: '',
+        ownerName: '',
+        sharedWith: [],
+        sharedGroups: [],
+        shareExpiresAt: '',
+        pbSynced: false,
+      })
+    ),
   };
 }
 

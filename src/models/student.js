@@ -1,13 +1,13 @@
 import { formatIsoDateDay } from '../utils/formatting.js';
 import { generateId } from '../utils/helpers.js';
-import { sanitizeIsoDate, sanitizePoints } from '../utils/validation.js';
+import { isValidGrade, sanitizeIsoDate, sanitizePoints } from '../utils/validation.js';
 
 export function createStudent({
   id,
   group = 'Groupe principal',
   subgroup = '',
   studentNumber = '',
-  name = 'Étudiant sans nom',
+  name = '',
   grades = {},
   note = '',
   malus = 0,
@@ -17,14 +17,27 @@ export function createStudent({
 } = {}) {
   const isAbsent = Boolean(absent);
   const cleanAbsentDate = isAbsent ? sanitizeIsoDate(absentDate) || formatIsoDateDay() : '';
+  const cleanNumber = String(studentNumber || '').trim();
+  const cleanName =
+    String(name || '').trim() ||
+    (cleanNumber ? `Étudiant n° ${cleanNumber}` : 'Étudiant sans nom');
+
+  const safeGrades = {};
+  if (!isAbsent && grades && typeof grades === 'object') {
+    for (const [compId, gradeVal] of Object.entries(grades)) {
+      if (isValidGrade(gradeVal)) {
+        safeGrades[compId] = gradeVal;
+      }
+    }
+  }
 
   return {
     id: id || generateId('stu'),
     group: String(group || 'Groupe principal').trim() || 'Groupe principal',
     subgroup: String(subgroup || '').trim(),
-    studentNumber: String(studentNumber || '').trim(),
-    name: String(name || 'Étudiant sans nom').trim(),
-    grades: isAbsent ? {} : grades && typeof grades === 'object' ? { ...grades } : {},
+    studentNumber: cleanNumber,
+    name: cleanName,
+    grades: safeGrades,
     note: String(note || ''),
     malus: isAbsent ? 0 : sanitizePoints(malus),
     malusComment: isAbsent ? '' : String(malusComment || ''),

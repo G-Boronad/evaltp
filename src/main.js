@@ -1,11 +1,13 @@
 import './styles/main.css';
 
+import { getPrivacyConfig } from './config/privacy.js';
 import {
   getActiveEvaluation,
   getEvaluationById,
   initLocalState,
   isColleagueMode,
   isPocketBaseMode,
+  loadSharedEvaluationsFromPb,
   loadTeacherEvaluationsFromPb,
   onPersistenceEvent,
   resetEvaluationsState,
@@ -13,11 +15,13 @@ import {
   state,
 } from './core/state.js';
 import { clearSensitiveBrowserData } from './core/storage.js';
-import { isEvaluationShareExpired } from './models/evaluation.js';
+import { getSubgroupKey } from './models/student.js';
 import {
   fetchSharedEvaluation,
+  isTeacherAuthenticated,
   isValidRecordId,
   logoutTeacher,
+  resetPocketBaseUrlPreference,
   submitColleagueEvaluationInPb,
   submitColleagueEvaluationLocally,
 } from './services/pocketbase.js';
@@ -26,20 +30,19 @@ import { initBilanModal, openBilanModal } from './components/bilan-modal.js';
 import { initDashboard, renderDashboard } from './components/dashboard.js';
 import { initEvaluationView, renderEvaluationView } from './components/evaluation-view.js';
 import { initExportModal, openExportModal } from './components/export-modal.js';
-import { initPrivacyModal } from './components/privacy-modal.js';
+import { initPrivacyModal, openPrivacyModal } from './components/privacy-modal.js';
 import { initSettingsModal, openSettingsModal } from './components/settings-modal.js';
 import { initShareModal, openShareModal } from './components/share-modal.js';
 import { initStudentModal, openStudentModal } from './components/student-modal.js';
 import { initSubgroupModal, openSubgroupModal } from './components/subgroup-modal.js';
 import { initConfirmModal, initInfoModal, showToast } from './components/ui-helpers.js';
 import { initWizardModal, openWizardModal } from './components/wizard-modal.js';
-import { verifySharePin } from './utils/crypto.js';
 import { deepClone, escapeHtml } from './utils/helpers.js';
 
-// Sauvegarde temporaire utilisée uniquement quand l'enseignant clique sur "Tester l'aperçu collègue"
-let teacherPreviewSnapshot = null;
-// État en mémoire du déverrouillage par code d'accès collègue (jamais persisté)
-let colleaguePinUnlocked = false;
+// Sauvegarde en mémoire de l'espace enseignant lorsqu'il ouvre une évaluation partagée ou un aperçu collègue
+let teacherContextSnapshot = null;
+let inactivityTimerId = null;
+let lastActivityTs = 0;
 
 function getEvalParamFromUrl() {
   const params = new URLSearchParams(window.location.search);
@@ -47,6 +50,18 @@ function getEvalParamFromUrl() {
   if (!raw) return null;
   const trimmed = raw.trim();
   return isValidRecordId(trimmed) ? trimmed : '__INVALID__';
+}
+
+function clearEvalParamFromUrl() {
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('eval')) {
+      url.searchParams.delete('eval');
+      window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+    }
+  } catch {
+    // Ignore history API errors
+  }
 }
 
 function renderHeader() {
@@ -60,7 +75,6 @@ function renderHeader() {
   const btnLogout = document.getElementById('btnLogout');
   const saveIndicatorText = document.getElementById('saveIndicatorText');
 
-  // En mode Collègue (?eval=ID) ou sur l'écran d'authentification, on masque la barre de navigation
   if (state.appMode === 'colleague' || state.appMode === 'auth') {
     mainHeader?.classList.add('hidden');
     return;
@@ -122,7 +136,6 @@ function hideAllMainViews() {
   document.getElementById('authView')?.classList.add('hidden');
   document.getElementById('sharedLoadingView')?.classList.add('hidden');
   document.getElementById('sharedErrorView')?.classList.add('hidden');
-  document.getElementById('sharedPinView')?.classList.add('hidden');
   document.getElementById('dashboardView')?.classList.add('hidden');
   document.getElementById('evaluationView')?.classList.add('hidden');
 }
@@ -145,30 +158,10 @@ function renderApp() {
       return;
     }
 
-    // Porte d'accès par code PIN avant tout affichage de noms ou de notes d'étudiants
-    if (activeEv.settings?.sharePinHash && !colleaguePinUnlocked) {
-      const pinTitle = document.getElementById('sharedPinEvalTitle');
-      const pinErr = document.getElementById('sharedPinError');
-      const pinInput = document.getElementById('sharedPinInput');
-      const exitPinPreview = document.getElementById('btnExitPinPreview');
-      if (pinTitle) pinTitle.textContent = activeEv.title || 'Évaluation partagée';
-      if (pinErr) {
-        pinErr.textContent = '';
-        pinErr.classList.add('hidden');
-      }
-      if (pinInput) pinInput.value = '';
-      if (exitPinPreview) {
-        exitPinPreview.classList.toggle('hidden', !teacherPreviewSnapshot);
-      }
-      document.getElementById('sharedPinView')?.classList.remove('hidden');
-      pinInput?.focus();
-      return;
-    }
-
     document.getElementById('evaluationView')?.classList.remove('hidden');
     const exitPreviewBtn = document.getElementById('btnExitColleaguePreview');
     if (exitPreviewBtn) {
-      exitPreviewBtn.classList.toggle('hidden', !teacherPreviewSnapshot);
+      exitPreviewBtn.classList.toggle('hidden', !teacherContextSnapshot);
     }
     renderEvaluationView(activeEv);
     return;
@@ -187,6 +180,7 @@ function renderApp() {
 function openDashboard() {
   if (isColleagueMode()) return;
   setActiveEvaluation(null);
+  clearEvalParamFromUrl();
   renderApp();
 }
 
@@ -199,59 +193,62 @@ function openEvaluation(evalId) {
   renderApp();
 }
 
-async function enterTeacherPocketBaseMode(teacher) {
-  state.backendMode = 'pocketbase';
-  state.appMode = 'teacher';
-  state.currentUser = teacher;
-  resetEvaluationsState();
+function saveTeacherContextIfNeeded() {
+  if (teacherContextSnapshot || state.appMode !== 'teacher') return;
+  teacherContextSnapshot = {
+    backendMode: state.backendMode,
+    currentUser: state.currentUser,
+    evaluations: state.evaluations,
+    sharedEvaluations: state.sharedEvaluations,
+    activeEvalId: state.activeEvalId,
+  };
+}
 
-  try {
-    await loadTeacherEvaluationsFromPb();
+function applyLocalShareFilter(ev) {
+  const copy = deepClone(ev);
+  const groups = Array.isArray(copy.sharedGroups) ? copy.sharedGroups.filter(Boolean) : [];
+  if (groups.length > 0) {
+    const allowed = new Set(groups);
+    copy.students = copy.students.filter((s) => allowed.has(s.group));
+    const allowedSg = new Set(copy.students.map((s) => getSubgroupKey(s)));
+    for (const k of Object.keys(copy.subgroupNotes || {})) {
+      if (!allowedSg.has(k)) delete copy.subgroupNotes[k];
+    }
+    for (const k of Object.keys(copy.subgroupMalus || {})) {
+      if (!allowedSg.has(k)) delete copy.subgroupMalus[k];
+    }
+  }
+  if (copy.shareHideExisting) {
+    copy.students = copy.students.map((s) => ({
+      ...s,
+      grades: {},
+      note: '',
+      malus: 0,
+      malusComment: '',
+      absent: false,
+      absentDate: '',
+    }));
+    copy.subgroupNotes = {};
+    copy.subgroupMalus = {};
+  }
+  return copy;
+}
+
+async function openSharedEvaluation(evalId) {
+  if (!isTeacherAuthenticated()) {
+    state.pendingSharedEvalId = isValidRecordId(evalId) ? evalId : null;
+    state.appMode = 'auth';
+    state.backendMode = 'pocketbase';
     renderApp();
-    showToast(`Bienvenue, ${teacher.name || teacher.email} !`, 'success');
-  } catch (err) {
-    showToast(err.message || 'Erreur lors du chargement de vos évaluations.', 'error');
-    renderApp();
+    return;
   }
-}
 
-function enterTeacherLocalMode() {
-  state.backendMode = 'local';
-  state.appMode = 'teacher';
-  state.currentUser = null;
-  initLocalState();
-  renderApp();
-  showToast('Mode local activé (sauvegarde navigateur).', 'info');
-}
-
-function handleLogout() {
-  const wasConnected = isPocketBaseMode() && Boolean(state.currentUser);
-  if (wasConnected) {
-    logoutTeacher();
-  }
-  // Nettoyage RGPD immédiat des instantanés temporaires et caches sensibles du navigateur
-  clearSensitiveBrowserData({ includeLocalEvaluations: false });
-  state.currentUser = null;
-  state.backendMode = 'pocketbase';
-  state.appMode = 'auth';
-  colleaguePinUnlocked = false;
-  resetEvaluationsState();
-  renderApp();
-  if (wasConnected) {
-    showToast('Déconnecté et caches temporaires nettoyés.', 'info');
-  } else {
-    showToast(
-      'Mode local quitté. Sur un poste partagé, pensez à effacer les données locales depuis « Confidentialité & RGPD ».',
-      'info'
-    );
-  }
-}
-
-async function loadColleagueSharedEvaluation(evalId) {
+  saveTeacherContextIfNeeded();
   state.appMode = 'colleague';
+  state.backendMode = 'pocketbase';
   state.sharedEvalId = evalId;
   state.colleagueSubmitted = false;
-  colleaguePinUnlocked = false;
+  state.colleagueName = state.currentUser?.name || state.currentUser?.email || '';
 
   renderHeader();
   hideAllMainViews();
@@ -269,72 +266,177 @@ async function loadColleagueSharedEvaluation(evalId) {
 
   try {
     const sharedEv = await fetchSharedEvaluation(evalId);
-    state.backendMode = 'pocketbase';
     state.colleagueBaseline = deepClone(sharedEv);
     state.evaluations = [sharedEv];
     setActiveEvaluation(sharedEv.id);
     renderApp();
-  } catch (pbErr) {
-    // Fallback si l'évaluation est partagée en mode local sur le même navigateur
-    const localLoaded = initLocalState();
-    const localEv = localLoaded.evaluations.find((e) => e.id === evalId && e.isActive);
-    if (localEv && !isEvaluationShareExpired(localEv)) {
-      state.backendMode = 'local';
-      state.colleagueBaseline = deepClone(localEv);
-      state.evaluations = [deepClone(localEv)];
-      setActiveEvaluation(localEv.id);
-      renderApp();
-      return;
-    }
-
+  } catch (err) {
     hideAllMainViews();
     const errEl = document.getElementById('sharedErrorMessage');
     if (errEl) {
       errEl.textContent =
-        localEv && isEvaluationShareExpired(localEv)
-          ? "Ce lien de partage a expiré. Demandez à l'enseignant responsable de le prolonger."
-          : pbErr.message ||
-            "Cette évaluation est introuvable ou le partage a été désactivé par l'enseignant.";
+        err.message ||
+        "Cette évaluation est introuvable ou vous n'êtes pas invité à y accéder.";
     }
     document.getElementById('sharedErrorView')?.classList.remove('hidden');
   }
 }
 
-function startColleaguePreviewFromTeacher(evalId) {
+async function startColleaguePreviewFromTeacher(evalId) {
   const ev = getEvaluationById(evalId);
   if (!ev) return;
 
-  teacherPreviewSnapshot = {
-    backendMode: state.backendMode,
-    currentUser: state.currentUser,
-    evaluations: state.evaluations,
-    activeEvalId: state.activeEvalId,
-  };
+  if (isPocketBaseMode() && ev.pbSynced) {
+    await openSharedEvaluation(ev.id);
+    return;
+  }
 
+  saveTeacherContextIfNeeded();
+  const filtered = applyLocalShareFilter(ev);
   state.appMode = 'colleague';
   state.sharedEvalId = ev.id;
   state.colleagueSubmitted = false;
-  state.colleagueName = '';
-  colleaguePinUnlocked = false;
-  state.colleagueBaseline = deepClone(ev);
-  state.evaluations = [deepClone(ev)];
+  state.colleagueName = state.currentUser?.name || '';
+  state.colleagueBaseline = deepClone(filtered);
+  state.evaluations = [deepClone(filtered)];
   setActiveEvaluation(ev.id);
   renderApp();
 }
 
 function exitColleaguePreview() {
-  if (!teacherPreviewSnapshot) return;
+  clearEvalParamFromUrl();
+  if (!teacherContextSnapshot) {
+    if (isTeacherAuthenticated()) {
+      state.appMode = 'teacher';
+      state.backendMode = 'pocketbase';
+      state.sharedEvalId = null;
+      state.activeEvalId = null;
+      renderApp();
+    } else {
+      state.appMode = 'auth';
+      state.backendMode = 'pocketbase';
+      renderApp();
+    }
+    return;
+  }
+
   state.appMode = 'teacher';
-  state.backendMode = teacherPreviewSnapshot.backendMode;
-  state.currentUser = teacherPreviewSnapshot.currentUser;
-  state.evaluations = teacherPreviewSnapshot.evaluations;
-  state.activeEvalId = teacherPreviewSnapshot.activeEvalId;
+  state.backendMode = teacherContextSnapshot.backendMode;
+  state.currentUser = teacherContextSnapshot.currentUser;
+  state.evaluations = teacherContextSnapshot.evaluations;
+  state.sharedEvaluations = teacherContextSnapshot.sharedEvaluations || [];
+  state.activeEvalId = teacherContextSnapshot.activeEvalId;
   state.sharedEvalId = null;
   state.colleagueSubmitted = false;
-  colleaguePinUnlocked = false;
   state.colleagueBaseline = null;
-  teacherPreviewSnapshot = null;
+  teacherContextSnapshot = null;
   renderApp();
+
+  if (isPocketBaseMode() && isTeacherAuthenticated()) {
+    void Promise.all([loadTeacherEvaluationsFromPb(), loadSharedEvaluationsFromPb()]).then(() => {
+      if (state.appMode === 'teacher') renderApp();
+    });
+  }
+}
+
+async function enterTeacherPocketBaseMode(teacher) {
+  state.backendMode = 'pocketbase';
+  state.appMode = 'teacher';
+  state.currentUser = teacher;
+  teacherContextSnapshot = null;
+  resetEvaluationsState();
+  scheduleInactivityLogout();
+
+  try {
+    await Promise.all([loadTeacherEvaluationsFromPb(), loadSharedEvaluationsFromPb()]);
+    const pendingId = state.pendingSharedEvalId;
+    state.pendingSharedEvalId = null;
+
+    if (pendingId && pendingId !== '__INVALID__') {
+      await openSharedEvaluation(pendingId);
+      return;
+    }
+
+    renderApp();
+    showToast(`Bienvenue, ${teacher.name || teacher.email} !`, 'success');
+  } catch (err) {
+    showToast(err.message || 'Erreur lors du chargement de vos évaluations.', 'error');
+    renderApp();
+  }
+}
+
+function enterTeacherLocalMode() {
+  state.backendMode = 'local';
+  state.appMode = 'teacher';
+  state.currentUser = null;
+  state.pendingSharedEvalId = null;
+  teacherContextSnapshot = null;
+  clearEvalParamFromUrl();
+  clearInactivityTimer();
+  initLocalState();
+  renderApp();
+  showToast('Mode local activé (sauvegarde navigateur).', 'info');
+}
+
+function handleLogout({ reason = 'manual' } = {}) {
+  clearInactivityTimer();
+  const wasConnected = isPocketBaseMode() && Boolean(state.currentUser);
+  if (wasConnected) {
+    logoutTeacher();
+  }
+  clearSensitiveBrowserData({ includeLocalEvaluations: false });
+  state.currentUser = null;
+  state.backendMode = 'pocketbase';
+  state.appMode = 'auth';
+  state.sharedEvalId = null;
+  state.pendingSharedEvalId = null;
+  state.colleagueBaseline = null;
+  teacherContextSnapshot = null;
+  clearEvalParamFromUrl();
+  resetEvaluationsState();
+  renderApp();
+
+  if (reason === 'inactivity') {
+    showToast('Session fermée automatiquement après inactivité (sécurité RGPD).', 'info');
+  } else if (wasConnected) {
+    showToast('Déconnecté et caches temporaires nettoyés.', 'info');
+  } else {
+    showToast(
+      'Mode local quitté. Sur un poste partagé, pensez à effacer les données locales depuis « Confidentialité & RGPD ».',
+      'info'
+    );
+  }
+}
+
+function clearInactivityTimer() {
+  if (inactivityTimerId !== null) {
+    clearTimeout(inactivityTimerId);
+    inactivityTimerId = null;
+  }
+}
+
+function scheduleInactivityLogout() {
+  clearInactivityTimer();
+  if (!isPocketBaseMode() || !isTeacherAuthenticated()) return;
+  const timeoutMin = getPrivacyConfig().inactivityTimeoutMin;
+  if (!timeoutMin || timeoutMin <= 0) return;
+  inactivityTimerId = setTimeout(() => {
+    if (isPocketBaseMode() && isTeacherAuthenticated()) {
+      handleLogout({ reason: 'inactivity' });
+    }
+  }, timeoutMin * 60 * 1000);
+}
+
+function setupInactivityTracking() {
+  const onActivity = () => {
+    const now = Date.now();
+    if (now - lastActivityTs < 10000) return;
+    lastActivityTs = now;
+    scheduleInactivityLogout();
+  };
+  for (const evt of ['pointerdown', 'keydown', 'touchstart', 'scroll', 'mousemove']) {
+    window.addEventListener(evt, onActivity, { passive: true });
+  }
 }
 
 async function handleSubmitColleagueEvaluation() {
@@ -343,7 +445,13 @@ async function handleSubmitColleagueEvaluation() {
 
   const nameInput = document.getElementById('colleagueNameInput');
   const submitBtn = document.getElementById('btnSubmitColleague');
-  const evaluatorName = (nameInput?.value || state.colleagueName || '').trim();
+  const evaluatorName = (
+    nameInput?.value ||
+    state.colleagueName ||
+    state.currentUser?.name ||
+    state.currentUser?.email ||
+    ''
+  ).trim();
 
   if (!evaluatorName) {
     showToast('Veuillez indiquer votre nom avant de soumettre.', 'error');
@@ -395,41 +503,17 @@ function bindGlobalEvents() {
   document.getElementById('btnGoHome')?.addEventListener('click', openDashboard);
   document.getElementById('btnHeaderHome')?.addEventListener('click', openDashboard);
   document.getElementById('btnNewEvalTop')?.addEventListener('click', openWizardModal);
-  document.getElementById('btnLogout')?.addEventListener('click', handleLogout);
+  document.getElementById('btnLogout')?.addEventListener('click', () => handleLogout());
   document.getElementById('btnExitColleaguePreview')?.addEventListener('click', exitColleaguePreview);
-  document.getElementById('btnExitPinPreview')?.addEventListener('click', exitColleaguePreview);
-
-  document.getElementById('sharedPinForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const ev = getActiveEvaluation();
-    const pinInput = document.getElementById('sharedPinInput');
-    const pinErr = document.getElementById('sharedPinError');
-    if (!ev || !pinInput) return;
-
-    const ok = await verifySharePin(
-      pinInput.value,
-      ev.settings?.sharePinHash,
-      ev.settings?.sharePinSalt
-    );
-    if (!ok) {
-      if (pinErr) {
-        pinErr.textContent = "Code d'accès incorrect. Vérifiez le code transmis par l'enseignant responsable.";
-        pinErr.classList.remove('hidden');
-      }
-      pinInput.focus();
-      pinInput.select();
-      return;
-    }
-
-    colleaguePinUnlocked = true;
-    pinInput.value = '';
-    renderApp();
-  });
+  document.getElementById('btnSharedErrorBack')?.addEventListener('click', exitColleaguePreview);
+  document
+    .getElementById('btnOpenPrivacyFromSharedError')
+    ?.addEventListener('click', openPrivacyModal);
 
   document.getElementById('btnRetrySharedEval')?.addEventListener('click', () => {
-    const evalParam = getEvalParamFromUrl();
-    if (evalParam) {
-      void loadColleagueSharedEvaluation(evalParam);
+    const evalId = state.sharedEvalId || getEvalParamFromUrl();
+    if (evalId) {
+      void openSharedEvaluation(evalId);
     }
   });
 
@@ -464,6 +548,7 @@ function bootstrap() {
   });
 
   bindGlobalEvents();
+  setupInactivityTracking();
   initConfirmModal();
   initInfoModal();
   initPrivacyModal({
@@ -471,15 +556,32 @@ function bootstrap() {
       if (!isPocketBaseMode() && state.appMode === 'teacher') {
         resetEvaluationsState();
         renderApp();
+      } else if (state.appMode === 'auth') {
+        resetPocketBaseUrlPreference();
+        renderAuthView();
       }
     },
     onAccountDeleted: () => {
+      clearInactivityTimer();
       state.currentUser = null;
       state.backendMode = 'pocketbase';
       state.appMode = 'auth';
-      colleaguePinUnlocked = false;
+      state.sharedEvalId = null;
+      state.pendingSharedEvalId = null;
+      teacherContextSnapshot = null;
+      clearEvalParamFromUrl();
       resetEvaluationsState();
       renderApp();
+    },
+    onProfileUpdated: (updatedTeacher) => {
+      state.currentUser = updatedTeacher;
+      if (teacherContextSnapshot) {
+        teacherContextSnapshot.currentUser = updatedTeacher;
+      }
+      if (isColleagueMode()) {
+        state.colleagueName = updatedTeacher.name || updatedTeacher.email || '';
+      }
+      renderHeader();
     },
   });
 
@@ -490,6 +592,7 @@ function bootstrap() {
 
   initDashboard({
     onOpenEvaluation: openEvaluation,
+    onOpenSharedEvaluation: (evalId) => void openSharedEvaluation(evalId),
     onOpenShare: openShareModal,
     onOpenBilan: openBilanModal,
     onOpenExport: openExportModal,
@@ -509,7 +612,7 @@ function bootstrap() {
 
   initShareModal({
     onMerged: renderApp,
-    onPreviewColleague: startColleaguePreviewFromTeacher,
+    onPreviewColleague: (evalId) => void startColleaguePreviewFromTeacher(evalId),
   });
 
   initWizardModal({
@@ -522,17 +625,14 @@ function bootstrap() {
   initBilanModal();
   initExportModal();
 
-  // Détection automatique du mode au chargement :
-  // ?eval=ID_EVALUATION -> Mode Collègue / Évaluateur invité
-  // Sans paramètre -> Mode Créateur / Enseignant (Authentification PocketBase)
+  // Par sécurité RGPD, l'accès à une évaluation partagée (?eval=ID) exige désormais une connexion.
   const sharedEvalParam = getEvalParamFromUrl();
   if (sharedEvalParam) {
-    void loadColleagueSharedEvaluation(sharedEvalParam);
-  } else {
-    state.appMode = 'auth';
-    state.backendMode = 'pocketbase';
-    renderApp();
+    state.pendingSharedEvalId = sharedEvalParam;
   }
+  state.appMode = 'auth';
+  state.backendMode = 'pocketbase';
+  renderApp();
 }
 
 bootstrap();

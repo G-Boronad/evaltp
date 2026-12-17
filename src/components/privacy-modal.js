@@ -1,28 +1,71 @@
+import { getPrivacyConfig } from '../config/privacy.js';
 import { isPocketBaseMode, state } from '../core/state.js';
 import { clearSensitiveBrowserData } from '../core/storage.js';
 import { downloadBackupJson } from '../services/backup.js';
-import { deleteCurrentTeacherAccount } from '../services/pocketbase.js';
+import {
+  changeTeacherPassword,
+  deleteCurrentTeacherAccount,
+  fetchAllTeacherSubmissions,
+  updateTeacherProfile,
+} from '../services/pocketbase.js';
 import { openConfirm, showToast } from './ui-helpers.js';
 
 let onLocalPurgedCallback = null;
 let onAccountDeletedCallback = null;
+let onProfileUpdatedCallback = null;
+
+function renderPrivacyMentions() {
+  const cfg = getPrivacyConfig();
+
+  const setText = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value;
+  };
+
+  setText('privControllerName', cfg.controllerName);
+  const addrWrap = document.getElementById('privControllerAddressWrap');
+  if (addrWrap) {
+    addrWrap.classList.toggle('hidden', !cfg.controllerAddress);
+  }
+  setText('privControllerAddress', cfg.controllerAddress);
+
+  const dpoRow = document.getElementById('privDpoRow');
+  if (dpoRow) {
+    dpoRow.classList.toggle('hidden', !cfg.dpoEmail);
+  }
+  setText('privDpoEmail', cfg.dpoEmail);
+
+  setText('privLegalBasis', cfg.legalBasis);
+  setText('privHostingLocation', cfg.hostingLocation);
+  setText('privRetentionPeriod', cfg.retentionPeriod);
+}
 
 export function openPrivacyModal() {
+  renderPrivacyMentions();
+
   const accountSection = document.getElementById('privacyAccountSection');
   const accountEmailEl = document.getElementById('privacyAccountEmail');
+  const profileNameInput = document.getElementById('profileNameInput');
+  const pwdForm = document.getElementById('passwordChangeForm');
   const exportBtn = document.getElementById('btnPrivacyExportAll');
 
-  const isConnectedTeacher =
-    state.appMode === 'teacher' && isPocketBaseMode() && Boolean(state.currentUser);
+  const isConnectedUser = isPocketBaseMode() && Boolean(state.currentUser);
 
   if (accountSection) {
-    accountSection.classList.toggle('hidden', !isConnectedTeacher);
+    accountSection.classList.toggle('hidden', !isConnectedUser);
   }
-  if (accountEmailEl && isConnectedTeacher) {
+  if (accountEmailEl && isConnectedUser) {
     accountEmailEl.textContent = state.currentUser.email || state.currentUser.name || '';
   }
+  if (profileNameInput && isConnectedUser) {
+    profileNameInput.value = state.currentUser.name || '';
+  }
+  if (pwdForm) {
+    pwdForm.classList.add('hidden');
+    pwdForm.reset();
+  }
   if (exportBtn) {
-    exportBtn.classList.toggle('hidden', state.appMode !== 'teacher');
+    exportBtn.classList.toggle('hidden', state.appMode === 'auth');
   }
 
   document.getElementById('privacyModal')?.classList.remove('hidden');
@@ -32,28 +75,49 @@ export function closePrivacyModal() {
   document.getElementById('privacyModal')?.classList.add('hidden');
 }
 
-export function initPrivacyModal({ onLocalPurged, onAccountDeleted }) {
+export function initPrivacyModal({ onLocalPurged, onAccountDeleted, onProfileUpdated }) {
   onLocalPurgedCallback = onLocalPurged;
   onAccountDeletedCallback = onAccountDeleted;
+  onProfileUpdatedCallback = onProfileUpdated;
 
   document.getElementById('btnClosePrivacy')?.addEventListener('click', closePrivacyModal);
   document.getElementById('btnClosePrivacyBottom')?.addEventListener('click', closePrivacyModal);
 
-  document.getElementById('btnPrivacyExportAll')?.addEventListener('click', () => {
-    const result = downloadBackupJson(state.evaluations);
-    if (!result.ok) {
-      showToast(result.error, 'info');
-    } else {
-      showToast('Export complet (.json) téléchargé.', 'success');
+  document.getElementById('btnPrivacyExportAll')?.addEventListener('click', async () => {
+    const isConnected = isPocketBaseMode() && Boolean(state.currentUser);
+    const btn = document.getElementById('btnPrivacyExportAll');
+    if (btn) btn.disabled = true;
+    try {
+      let submissions = null;
+      if (isConnected) {
+        submissions = await fetchAllTeacherSubmissions();
+      }
+      const result = downloadBackupJson(state.appMode === 'teacher' ? state.evaluations : [], {
+        teacher: isConnected ? state.currentUser : null,
+        submissions,
+        filenamePrefix: 'EvalTP_Export_RGPD',
+      });
+      if (!result.ok) {
+        showToast(result.error, 'info');
+      } else {
+        showToast('Export RGPD complet (.json) téléchargé.', 'success');
+      }
+    } catch (err) {
+      showToast(err.message || "Erreur lors de l'export RGPD.", 'error');
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 
   document.getElementById('btnPurgeLocalData')?.addEventListener('click', () => {
     openConfirm(
       'Effacer toutes les données locales du navigateur ?',
-      'Toutes les évaluations stockées en mode local, les soumissions locales et les instantanés temporaires de ce navigateur seront définitivement supprimés (vos données enregistrées sur un serveur distant ne sont pas affectées).',
+      'Toutes les évaluations stockées en mode local, les soumissions locales, les instantanés temporaires et la préférence de serveur de ce navigateur seront définitivement supprimés (vos données enregistrées sur un serveur distant ne sont pas affectées).',
       () => {
-        clearSensitiveBrowserData({ includeLocalEvaluations: true });
+        clearSensitiveBrowserData({
+          includeLocalEvaluations: true,
+          includePreferences: true,
+        });
         closePrivacyModal();
         if (typeof onLocalPurgedCallback === 'function') {
           onLocalPurgedCallback();
@@ -68,6 +132,49 @@ export function initPrivacyModal({ onLocalPurged, onAccountDeleted }) {
     );
   });
 
+  document.getElementById('profileUpdateForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = document.getElementById('profileNameInput');
+    const btn = document.getElementById('btnSaveProfile');
+    if (!input) return;
+    if (btn) btn.disabled = true;
+    try {
+      const updated = await updateTeacherProfile({ name: input.value });
+      if (updated && typeof onProfileUpdatedCallback === 'function') {
+        onProfileUpdatedCallback(updated);
+      }
+      showToast('Votre nom de profil a été mis à jour.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Impossible de mettre à jour le profil.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById('btnTogglePasswordForm')?.addEventListener('click', () => {
+    document.getElementById('passwordChangeForm')?.classList.toggle('hidden');
+  });
+
+  document.getElementById('passwordChangeForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const oldPassword = document.getElementById('pwdOldInput')?.value || '';
+    const password = document.getElementById('pwdNewInput')?.value || '';
+    const passwordConfirm = document.getElementById('pwdNewConfirmInput')?.value || '';
+    const btn = document.getElementById('btnSavePassword');
+    if (btn) btn.disabled = true;
+    try {
+      await changeTeacherPassword({ oldPassword, password, passwordConfirm });
+      form.reset();
+      form.classList.add('hidden');
+      showToast('Votre mot de passe a été modifié.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Impossible de modifier le mot de passe.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
   document.getElementById('btnDeleteMyAccount')?.addEventListener('click', () => {
     const teacher = state.currentUser;
     if (!teacher) return;
@@ -78,7 +185,10 @@ export function initPrivacyModal({ onLocalPurged, onAccountDeleted }) {
       async () => {
         try {
           await deleteCurrentTeacherAccount();
-          clearSensitiveBrowserData({ includeLocalEvaluations: false });
+          clearSensitiveBrowserData({
+            includeLocalEvaluations: false,
+            includePreferences: true,
+          });
           closePrivacyModal();
           if (typeof onAccountDeletedCallback === 'function') {
             onAccountDeletedCallback();
@@ -92,7 +202,7 @@ export function initPrivacyModal({ onLocalPurged, onAccountDeleted }) {
       {
         details: [
           `Compte : ${teacher.name || 'Enseignant'} (${teacher.email || ''})`,
-          `Évaluations synchronisées : ${state.evaluations.length}`,
+          `Évaluations synchronisées : ${state.appMode === 'teacher' ? state.evaluations.length : 'toutes'}`,
           'Conseil : téléchargez un export .json avant suppression si vous souhaitez archiver vos grilles.',
         ],
         requireCheck: true,

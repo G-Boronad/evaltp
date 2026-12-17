@@ -20,6 +20,7 @@ import {
 import { formatDateDayFr, formatScoreFr } from '../utils/formatting.js';
 import { escapeHtml } from '../utils/helpers.js';
 import { isValidGrade } from '../utils/validation.js';
+import { openPrivacyModal } from './privacy-modal.js';
 import { renderMalusPill } from './ui-helpers.js';
 
 function renderIndividualStudentsList(container, ev, students) {
@@ -77,7 +78,7 @@ function renderIndividualStudentsList(container, ev, students) {
       const miniBadges = ev.competencies
         .map((c) => {
           const g = stu.grades[c.id];
-          if (!g) {
+          if (!isValidGrade(g)) {
             return `<span class="w-6 h-6 rounded-md bg-slate-100 text-slate-400 text-[11px] font-bold flex items-center justify-center">·</span>`;
           }
           return `<span class="w-6 h-6 rounded-md grade-${g} selected text-[11px] font-extrabold flex items-center justify-center">${g}</span>`;
@@ -341,14 +342,26 @@ export function renderEvaluationView(ev) {
   const colleagueBanner = document.getElementById('colleagueBanner');
   const colleagueConfirmCard = document.getElementById('colleagueConfirmCard');
   const colleagueNameInput = document.getElementById('colleagueNameInput');
+  const colleagueOwnerMeta = document.getElementById('colleagueOwnerMeta');
   const btnOpenSettings = document.getElementById('btnOpenSettings');
   const btnOpenShare = document.getElementById('btnOpenShare');
+  const btnOpenExport = document.getElementById('btnOpenExport');
 
   if (colleague) {
     colleagueBanner?.classList.remove('hidden');
     btnOpenSettings?.classList.remove('hidden');
     btnOpenShare?.classList.add('hidden');
+    btnOpenExport?.classList.add('hidden');
     evalSharedActiveBadge?.classList.add('hidden');
+    if (colleagueOwnerMeta) {
+      const metaBits = [];
+      if (ev.ownerName) metaBits.push(`Par ${ev.ownerName}`);
+      if (Array.isArray(ev.sharedGroups) && ev.sharedGroups.length > 0) {
+        metaBits.push(`Groupes : ${ev.sharedGroups.join(', ')}`);
+      }
+      if (ev.shareHideExisting) metaBits.push('Grille vierge (notes existantes masquées)');
+      colleagueOwnerMeta.textContent = metaBits.join(' • ');
+    }
     if (colleagueNameInput && colleagueNameInput.value !== state.colleagueName) {
       colleagueNameInput.value = state.colleagueName;
     }
@@ -359,6 +372,7 @@ export function renderEvaluationView(ev) {
     colleagueBanner?.classList.add('hidden');
     btnOpenSettings?.classList.remove('hidden');
     btnOpenShare?.classList.remove('hidden');
+    btnOpenExport?.classList.remove('hidden');
     if (evalSharedActiveBadge) {
       evalSharedActiveBadge.classList.toggle('hidden', !ev.isActive);
     }
@@ -459,8 +473,11 @@ export function initEvaluationView({
     onOpenSettings();
   });
   document.getElementById('btnOpenExport')?.addEventListener('click', () => {
+    if (isColleagueMode()) return;
     onOpenExport(state.activeEvalId);
   });
+  document.getElementById('btnOpenPrivacyFromColleague')?.addEventListener('click', openPrivacyModal);
+  document.getElementById('btnOpenPrivacyFromEval')?.addEventListener('click', openPrivacyModal);
   document.getElementById('colleagueNameInput')?.addEventListener('input', (e) => {
     state.colleagueName = e.target.value;
   });

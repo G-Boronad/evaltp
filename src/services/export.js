@@ -127,17 +127,30 @@ export function buildSummarySheetRows(ev) {
   return rows;
 }
 
+function sanitizeSpreadsheetCell(value) {
+  if (typeof value !== 'string') return value;
+  // Neutralise l'injection de formules (=, +, -, @, tabulation, retour chariot) dans Excel/LibreOffice
+  if (/^[=+\-@\t\r]/.test(value)) {
+    return `'${value}`;
+  }
+  return value;
+}
+
+function sanitizeRowsForSpreadsheet(rows) {
+  return rows.map((row) => row.map(sanitizeSpreadsheetCell));
+}
+
 export async function exportEvaluationToXlsx(ev) {
   const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   // Onglet 1 : Notes & évaluations
-  const rows1 = buildExportRows(ev);
+  const rows1 = sanitizeRowsForSpreadsheet(buildExportRows(ev));
   const ws1 = XLSX.utils.aoa_to_sheet(rows1);
   XLSX.utils.book_append_sheet(wb, ws1, 'Évaluations');
 
   // Onglet 2 : Barème & Bilan (pourcentages A à E par compétence)
-  const rows2 = buildSummarySheetRows(ev);
+  const rows2 = sanitizeRowsForSpreadsheet(buildSummarySheetRows(ev));
   const ws2 = XLSX.utils.aoa_to_sheet(rows2);
   XLSX.utils.book_append_sheet(wb, ws2, 'Barème & Bilan');
 
@@ -145,7 +158,7 @@ export async function exportEvaluationToXlsx(ev) {
 }
 
 export function exportEvaluationToCsv(ev) {
-  const rows = buildExportRows(ev);
+  const rows = sanitizeRowsForSpreadsheet(buildExportRows(ev));
   const csvLines = rows.map((row) =>
     row
       .map((cell) => {

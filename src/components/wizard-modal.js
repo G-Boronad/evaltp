@@ -32,7 +32,7 @@ function updateWizardModeButtons() {
       'p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-slate-300 text-left transition';
     btnSubgroup.querySelector('span.rounded-full').className = 'w-2.5 h-2.5 rounded-full bg-slate-300';
     hint.textContent =
-      "Colonnes attendues : Groupe | Numéro d'étudiant | Nom | Compétence 1 | Compétence 2...";
+      "Colonnes attendues : Groupe | Numéro d'étudiant et/ou Nom | Compétence 1 | Compétence 2...";
   } else {
     btnSubgroup.className =
       'p-3.5 rounded-2xl border-2 border-indigo-600 bg-indigo-50/60 text-left transition';
@@ -41,7 +41,7 @@ function updateWizardModeButtons() {
       'p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-slate-300 text-left transition';
     btnIndiv.querySelector('span.rounded-full').className = 'w-2.5 h-2.5 rounded-full bg-slate-300';
     hint.textContent =
-      "Colonnes attendues : Groupe | Sous-groupe | Numéro d'étudiant | Nom | Compétence 1...";
+      "Colonnes attendues : Groupe | Sous-groupe | Numéro d'étudiant et/ou Nom | Compétence 1...";
   }
 }
 
@@ -175,10 +175,21 @@ export function initWizardModal({ onCreated }) {
       }
 
       updateWizardModeButtons();
+      const ignored = Array.isArray(parsed.ignoredPersonalCols) ? parsed.ignoredPersonalCols : [];
       feedbackEl.className =
         'rounded-2xl p-3.5 text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200';
-      feedbackEl.textContent = `Fichier analysé : ${parsed.students.length} étudiant(s) et ${parsed.competencies.length} compétence(s) détecté(s).`;
+      feedbackEl.textContent =
+        `Fichier analysé : ${parsed.students.length} étudiant(s) et ${parsed.competencies.length} compétence(s) détecté(s).` +
+        (ignored.length > 0
+          ? ` Colonnes personnelles ignorées (RGPD) : ${ignored.join(', ')}.`
+          : '');
       feedbackEl.classList.remove('hidden');
+      if (ignored.length > 0) {
+        showToast(
+          `${ignored.length} colonne(s) personnelle(s) ignorée(s) (RGPD) : ${ignored.join(', ')}.`,
+          'info'
+        );
+      }
 
       goToWizardStep2();
     } catch (err) {

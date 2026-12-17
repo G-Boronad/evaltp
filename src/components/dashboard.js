@@ -23,9 +23,11 @@ export function renderDashboard() {
 
   if (subtitle) {
     subtitle.textContent = isPocketBaseMode()
-      ? 'Vos évaluations sont synchronisées sur votre serveur PocketBase. Partagez un lien sécurisé avec vos collègues.'
+      ? 'Vos évaluations sont synchronisées sur votre serveur PocketBase. Invitez des collègues par compte pour partager.'
       : 'Mode local actif : vos évaluations sont enregistrées dans le cache de ce navigateur.';
   }
+
+  renderSharedWithMeSection();
 
   if (state.evaluations.length === 0) {
     emptyDashboardBox.classList.remove('hidden');
@@ -45,12 +47,11 @@ export function renderDashboard() {
         ? `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">Sous-groupes</span>`
         : `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">Individuelle</span>`;
       const shareExpired = ev.isActive && isEvaluationShareExpired(ev);
+      const collabCount = Array.isArray(ev.sharedWith) ? ev.sharedWith.length : 0;
       const sharedBadge = ev.isActive
         ? shareExpired
           ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">Partage expiré</span>`
-          : `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Partagé${
-              ev.settings?.sharePinHash ? ' (code)' : ''
-            }</span>`
+          : `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Partagé (${collabCount})</span>`
         : '';
 
       return `
@@ -149,8 +150,67 @@ export function renderDashboard() {
     .join('');
 }
 
+function renderSharedWithMeSection() {
+  const section = document.getElementById('sharedWithMeSection');
+  const grid = document.getElementById('sharedWithMeGrid');
+  if (!section || !grid) return;
+
+  const items = isPocketBaseMode() && Array.isArray(state.sharedEvaluations) ? state.sharedEvaluations : [];
+  if (items.length === 0) {
+    section.classList.add('hidden');
+    grid.innerHTML = '';
+    return;
+  }
+
+  section.classList.remove('hidden');
+  grid.innerHTML = items
+    .map((item) => {
+      const isSg = item.mode === EVALUATION_MODES.SUBGROUP;
+      const modeBadge = isSg
+        ? `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">Sous-groupes</span>`
+        : `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">Individuelle</span>`;
+      const groupsTag =
+        Array.isArray(item.sharedGroups) && item.sharedGroups.length > 0
+          ? ` • Groupes : ${escapeHtml(item.sharedGroups.join(', '))}`
+          : '';
+      const expTag = item.shareExpiresAt
+        ? ` • Expire le ${escapeHtml(formatDateFr(item.shareExpiresAt))}`
+        : '';
+
+      return `
+        <article class="bg-white rounded-3xl border border-teal-200/80 hover:border-teal-500 shadow-xs hover:shadow-md transition p-5 flex flex-col justify-between gap-4">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${modeBadge}
+                <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Invité</span>
+              </div>
+              <span class="text-[11px] text-slate-400 font-medium">${escapeHtml(formatDateFr(item.updated))}</span>
+            </div>
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">${escapeHtml(item.title)}</h3>
+            <p class="text-xs text-slate-500">
+              Responsable : <strong class="text-slate-700">${escapeHtml(item.ownerName || 'Collègue')}</strong>
+              • ${Number(item.studentCount) || 0} étudiant(s) • ${Number(item.competencyCount) || 0} compétence(s)${groupsTag}${expTag}
+            </p>
+          </div>
+          <div class="pt-3 border-t border-slate-100 flex justify-end">
+            <button
+              type="button"
+              data-open-shared-eval="${escapeHtml(item.id)}"
+              class="px-4 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition"
+            >
+              Ouvrir pour évaluer
+            </button>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+}
+
 export function initDashboard({
   onOpenEvaluation,
+  onOpenSharedEvaluation,
   onOpenShare,
   onOpenBilan,
   onOpenExport,
@@ -160,6 +220,13 @@ export function initDashboard({
   document.getElementById('btnOpenInfo')?.addEventListener('click', openInfoModal);
   document.getElementById('btnOpenPrivacy')?.addEventListener('click', openPrivacyModal);
   document.getElementById('btnEmptyNewEval')?.addEventListener('click', onOpenWizard);
+
+  document.getElementById('sharedWithMeGrid')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-open-shared-eval]');
+    if (btn && typeof onOpenSharedEvaluation === 'function') {
+      onOpenSharedEvaluation(btn.dataset.openSharedEval);
+    }
+  });
 
   document.getElementById('btnLoadDemo')?.addEventListener('click', async () => {
     try {
@@ -227,7 +294,7 @@ export function initDashboard({
         try {
           await prependEvaluations([duplicateEvaluation(orig)]);
           onStateChanged();
-          showToast('Évaluation dupliquée.', 'success');
+          showToast('Grille dupliquée (sans notes, remarques ni absences).', 'success');
         } catch (err) {
           showToast(err.message || 'Impossible de dupliquer.', 'error');
         }

@@ -6,14 +6,19 @@ import {
 } from '../core/state.js';
 import { isEvaluationShareExpired } from '../models/evaluation.js';
 import {
+  addEvaluationCollaborator,
   analyzeSubmissionMerge,
   deleteLocalSubmission,
   deleteSubmissionInPb,
+  fetchEvaluationCollaborators,
   fetchLocalSubmissions,
   fetchSubmissionsInPb,
   mergeSubmissionIntoEvaluation,
+  removeEvaluationCollaborator,
+  saveEvaluationInPb,
+  updateEvaluationShareSettingsInPb,
 } from '../services/pocketbase.js';
-import { generateRandomSalt, hashSharePin } from '../utils/crypto.js';
+import { getDistinctGroups } from '../services/statistics.js';
 import { formatDateFr, formatScoreFr } from '../utils/formatting.js';
 import { deepClone, escapeHtml } from '../utils/helpers.js';
 import { openConfirm, showToast } from './ui-helpers.js';
@@ -23,6 +28,7 @@ const MERGED_SUBMISSIONS_KEY = 'evaltp_merged_subs_v1';
 
 let shareEvalId = null;
 let loadedSubmissions = [];
+let loadedCollaborators = [];
 let onMergedCallback = null;
 let onPreviewColleagueCallback = null;
 
@@ -262,31 +268,121 @@ function computeExpiryIsoFromPreset(preset) {
   return new Date(now + hours * 3600 * 1000).toISOString();
 }
 
+function renderCollaboratorsList() {
+  const listEl = document.getElementById('shareCollaboratorsList');
+  if (!listEl) return;
+
+  if (!loadedCollaborators.length) {
+    listEl.innerHTML = `<p class="text-[11px] text-slate-500 italic">Aucun collègue invité pour le moment. Saisissez l'email d'un compte enseignant ci-dessus.</p>`;
+    return;
+  }
+
+  listEl.innerHTML = loadedCollaborators
+    .map(
+      (col) => `
+        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
+          <div class="min-w-0">
+            <div class="font-bold text-slate-900 truncate">${escapeHtml(col.name || col.email)}</div>
+            ${col.email && col.email !== col.name ? `<div class="text-[11px] text-slate-500 truncate">${escapeHtml(col.email)}</div>` : ''}
+          </div>
+          <button
+            type="button"
+            data-remove-collab="${escapeHtml(col.id)}"
+            class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition shrink-0"
+          >
+            Révoquer
+          </button>
+        </div>
+      `
+    )
+    .join('');
+}
+
+async function loadCollaboratorsForCurrentEval() {
+  const ev = getEvaluationById(shareEvalId);
+  const listEl = document.getElementById('shareCollaboratorsList');
+  if (!ev || !listEl) return;
+  if (!isPocketBaseMode() || !ev.pbSynced) {
+    loadedCollaborators = [];
+    renderCollaboratorsList();
+    return;
+  }
+  listEl.innerHTML = `<p class="text-[11px] text-slate-400">Chargement des collègues invités...</p>`;
+  try {
+    loadedCollaborators = await fetchEvaluationCollaborators(ev.id);
+    ev.sharedWith = loadedCollaborators.map((c) => c.id);
+    renderCollaboratorsList();
+  } catch (err) {
+    listEl.innerHTML = `<p class="text-[11px] text-rose-600">${escapeHtml(err.message || 'Erreur de chargement.')}</p>`;
+  }
+}
+
+function renderShareGroupsList(ev) {
+  const container = document.getElementById('shareGroupsList');
+  if (!container) return;
+  const groups = getDistinctGroups(ev);
+  if (groups.length === 0) {
+    container.innerHTML = `<span class="text-[11px] text-slate-400 italic">Aucun groupe défini.</span>`;
+    return;
+  }
+  const selected = new Set(Array.isArray(ev.sharedGroups) ? ev.sharedGroups : []);
+  container.innerHTML = groups
+    .map((g) => {
+      const checked = selected.has(g);
+      return `
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer select-none transition ${
+          checked
+            ? 'bg-teal-50 border-teal-300 text-teal-900'
+            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+        }">
+          <input type="checkbox" data-share-group="${escapeHtml(g)}" ${checked ? 'checked' : ''} class="w-3.5 h-3.5 accent-teal-600" />
+          <span>${escapeHtml(g)}</span>
+        </label>
+      `;
+    })
+    .join('');
+}
+
+async function syncShareSettings(ev) {
+  if (isPocketBaseMode()) {
+    await updateEvaluationShareSettingsInPb(ev);
+  } else {
+    touchEvaluation(ev, true);
+  }
+}
+
 function renderShareLinkUI(ev) {
   const toggleBtn = document.getElementById('shareActiveToggle');
   const knob = document.getElementById('shareActiveKnob');
   const statusBadge = document.getElementById('shareStatusBadge');
   const localNotice = document.getElementById('shareLocalNotice');
+  const collabWrap = document.getElementById('shareCollaboratorsWrap');
   const linkSection = document.getElementById('shareLinkSection');
   const urlInput = document.getElementById('shareUrlInput');
   const copyBtn = document.getElementById('btnCopyShareUrl');
   const previewBtn = document.getElementById('btnPreviewColleague');
   const subtitle = document.getElementById('shareModalSubtitle');
   const expiryStatus = document.getElementById('shareExpiryStatus');
-  const pinStatus = document.getElementById('sharePinStatus');
-  const clearPinBtn = document.getElementById('btnClearSharePin');
+  const hideExistingCheck = document.getElementById('shareHideExistingCheck');
 
+  const isPb = isPocketBaseMode();
   const active = Boolean(ev.isActive);
   const expired = active && isEvaluationShareExpired(ev);
   const effectiveActive = active && !expired;
-  const hasPin = Boolean(ev.settings?.sharePinHash);
 
   if (subtitle) subtitle.textContent = ev.title;
   if (urlInput) urlInput.value = buildShareUrl(ev.id);
 
   if (localNotice) {
-    localNotice.classList.toggle('hidden', isPocketBaseMode());
+    localNotice.classList.toggle('hidden', isPb);
   }
+  if (collabWrap) {
+    collabWrap.classList.toggle('hidden', !isPb);
+  }
+  if (hideExistingCheck) {
+    hideExistingCheck.checked = Boolean(ev.shareHideExisting);
+  }
+  renderShareGroupsList(ev);
 
   if (toggleBtn) {
     toggleBtn.setAttribute('aria-checked', String(active));
@@ -316,13 +412,13 @@ function renderShareLinkUI(ev) {
   }
 
   if (expiryStatus) {
-    if (ev.settings?.shareExpiresAt) {
-      const formatted = formatDateFr(ev.settings.shareExpiresAt);
+    if (ev.shareExpiresAt) {
+      const formatted = formatDateFr(ev.shareExpiresAt);
       if (expired) {
-        expiryStatus.textContent = `Lien expiré le ${formatted} — choisissez une nouvelle durée pour le prolonger.`;
+        expiryStatus.textContent = `Partage expiré le ${formatted} — choisissez une nouvelle durée pour le prolonger.`;
         expiryStatus.className = 'text-[11px] font-semibold text-amber-800';
       } else {
-        expiryStatus.textContent = `Expire automatiquement le ${formatted}.`;
+        expiryStatus.textContent = `Expire automatiquement le ${formatted} (vérifié côté serveur).`;
         expiryStatus.className = 'text-[11px] font-medium text-teal-700';
       }
     } else {
@@ -331,24 +427,11 @@ function renderShareLinkUI(ev) {
     }
   }
 
-  if (pinStatus) {
-    if (hasPin) {
-      pinStatus.textContent = 'Code d’accès actif (stocké sous forme hachée).';
-      pinStatus.className = 'text-[11px] font-semibold text-emerald-700';
-    } else {
-      pinStatus.textContent = 'Aucun code défini (accès direct via le lien).';
-      pinStatus.className = 'text-[11px] text-slate-500';
-    }
-  }
-  if (clearPinBtn) {
-    clearPinBtn.classList.toggle('hidden', !hasPin);
-  }
-
-  if (copyBtn) copyBtn.disabled = !effectiveActive;
+  if (copyBtn) copyBtn.disabled = !isPb || !effectiveActive;
   if (previewBtn) previewBtn.disabled = !effectiveActive;
 
   if (linkSection) {
-    linkSection.classList.toggle('opacity-50', !active);
+    linkSection.classList.toggle('opacity-60', !active);
   }
 }
 
@@ -685,6 +768,27 @@ function applyPendingMerge() {
     `Fusion appliquée (${summaryBits.join(' et ')}) depuis ${submission.candidate_name || 'Collègue'}. Annulation disponible dans Partager.`,
     'success'
   );
+
+  // Minimisation RGPD (Art. 5.1.e) : proposer la suppression de la soumission une fois fusionnée
+  openConfirm(
+    'Supprimer la soumission fusionnée ?',
+    `Les notes de « ${submission.candidate_name || 'Collègue'} » ont été intégrées dans votre évaluation. Par minimisation RGPD, souhaitez-vous supprimer cette soumission désormais ? (Vous conserverez l'annulation de la fusion pendant cette session.)`,
+    async () => {
+      try {
+        if (isPocketBaseMode()) {
+          await deleteSubmissionInPb(submission.id);
+        } else {
+          deleteLocalSubmission(ev.id, submission.id);
+        }
+        loadedSubmissions = loadedSubmissions.filter((s) => s.id !== submission.id);
+        renderSubmissionsList(ev);
+        showToast('Soumission supprimée.', 'info');
+      } catch (err) {
+        showToast(err.message || 'Impossible de supprimer cette soumission.', 'error');
+      }
+    },
+    'Supprimer la soumission'
+  );
 }
 
 function handleUndoLastMerge() {
@@ -723,10 +827,12 @@ export async function openShareModal(evalId) {
 
   shareEvalId = ev.id;
   loadedSubmissions = [];
+  loadedCollaborators = [];
   renderShareLinkUI(ev);
   renderUndoBanner(ev);
   document.getElementById('shareModal')?.classList.remove('hidden');
-  await loadSubmissionsForCurrentEval();
+  await Promise.all([loadCollaboratorsForCurrentEval(), loadSubmissionsForCurrentEval()]);
+  renderShareLinkUI(ev);
 }
 
 export function closeShareModal() {
@@ -734,6 +840,7 @@ export function closeShareModal() {
   document.getElementById('shareModal')?.classList.add('hidden');
   shareEvalId = null;
   loadedSubmissions = [];
+  loadedCollaborators = [];
 }
 
 export function initShareModal({ onMerged, onPreviewColleague }) {
@@ -797,9 +904,9 @@ export function initShareModal({ onMerged, onPreviewColleague }) {
     if (!ev || !toggleBtn || toggleBtn.disabled) return;
 
     const nextActive = !Boolean(ev.isActive);
-    if (nextActive && (!ev.settings.shareExpiresAt || isEvaluationShareExpired(ev))) {
+    if (nextActive && (!ev.shareExpiresAt || isEvaluationShareExpired(ev))) {
       // Par défaut RGPD : expiration automatique à 7 jours lors de l'activation du partage
-      ev.settings.shareExpiresAt = computeExpiryIsoFromPreset('7d');
+      ev.shareExpiresAt = computeExpiryIsoFromPreset('7d');
     }
 
     toggleBtn.disabled = true;
@@ -810,8 +917,8 @@ export function initShareModal({ onMerged, onPreviewColleague }) {
       if (typeof onMergedCallback === 'function') onMergedCallback();
       showToast(
         nextActive
-          ? 'Lien de partage activé (validité par défaut : 7 jours).'
-          : 'Lien de partage désactivé.',
+          ? 'Partage activé (validité par défaut : 7 jours, réservé aux collègues invités).'
+          : 'Partage désactivé.',
         nextActive ? 'success' : 'info'
       );
     } catch (err) {
@@ -822,53 +929,131 @@ export function initShareModal({ onMerged, onPreviewColleague }) {
     }
   });
 
-  document.getElementById('btnApplyShareExpiry')?.addEventListener('click', () => {
+  document.getElementById('shareInviteForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ev = getEvaluationById(shareEvalId);
+    const input = document.getElementById('shareInviteEmailInput');
+    const btn = document.getElementById('btnInviteColleague');
+    if (!ev || !input || !isPocketBaseMode()) return;
+
+    const email = String(input.value || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      showToast('Veuillez saisir une adresse email valide.', 'error');
+      return;
+    }
+
+    if (btn) btn.disabled = true;
+    try {
+      if (!ev.pbSynced) {
+        await saveEvaluationInPb(ev);
+        shareEvalId = ev.id;
+      }
+      const res = await addEvaluationCollaborator(ev.id, email);
+      loadedCollaborators = Array.isArray(res?.items) ? res.items : [];
+      ev.sharedWith = loadedCollaborators.map((c) => c.id);
+      input.value = '';
+      renderCollaboratorsList();
+      renderShareLinkUI(ev);
+      if (typeof onMergedCallback === 'function') onMergedCallback();
+      showToast(`Accès accordé à ${res?.added?.name || email}.`, 'success');
+    } catch (err) {
+      showToast(err.message || "Impossible d'inviter ce collègue.", 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById('shareCollaboratorsList')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-remove-collab]');
+    if (!btn || !isPocketBaseMode()) return;
+    const ev = getEvaluationById(shareEvalId);
+    const userId = btn.dataset.removeCollab;
+    const col = loadedCollaborators.find((c) => c.id === userId);
+    if (!ev || !userId) return;
+
+    openConfirm(
+      "Révoquer l'accès de ce collègue ?",
+      `« ${col?.name || col?.email || 'Ce collègue'} » ne pourra plus accéder à cette évaluation ni soumettre de notes.`,
+      async () => {
+        try {
+          const res = await removeEvaluationCollaborator(ev.id, userId);
+          loadedCollaborators = Array.isArray(res?.items) ? res.items : [];
+          ev.sharedWith = loadedCollaborators.map((c) => c.id);
+          renderCollaboratorsList();
+          renderShareLinkUI(ev);
+          if (typeof onMergedCallback === 'function') onMergedCallback();
+          showToast('Accès révoqué.', 'info');
+        } catch (err) {
+          showToast(err.message || "Impossible de révoquer l'accès.", 'error');
+        }
+      },
+      'Révoquer'
+    );
+  });
+
+  document.getElementById('shareHideExistingCheck')?.addEventListener('change', async (e) => {
+    const ev = getEvaluationById(shareEvalId);
+    if (!ev) return;
+    ev.shareHideExisting = Boolean(e.target.checked);
+    try {
+      await syncShareSettings(ev);
+      showToast(
+        ev.shareHideExisting
+          ? 'Les notes et remarques existantes seront masquées aux collègues.'
+          : 'Les notes existantes seront visibles par les collègues invités.',
+        'info'
+      );
+    } catch (err) {
+      ev.shareHideExisting = !ev.shareHideExisting;
+      e.target.checked = ev.shareHideExisting;
+      showToast(err.message || 'Impossible de mettre à jour cette option.', 'error');
+    }
+  });
+
+  document.getElementById('shareGroupsList')?.addEventListener('change', async () => {
+    const ev = getEvaluationById(shareEvalId);
+    const container = document.getElementById('shareGroupsList');
+    if (!ev || !container) return;
+    const checked = Array.from(container.querySelectorAll('input[data-share-group]:checked')).map(
+      (inp) => inp.dataset.shareGroup
+    );
+    const prev = [...(ev.sharedGroups || [])];
+    ev.sharedGroups = checked;
+    renderShareGroupsList(ev);
+    try {
+      await syncShareSettings(ev);
+      showToast(
+        checked.length > 0
+          ? `Partage limité aux groupes : ${checked.join(', ')}.`
+          : 'Tous les groupes sont accessibles aux collègues invités.',
+        'info'
+      );
+    } catch (err) {
+      ev.sharedGroups = prev;
+      renderShareGroupsList(ev);
+      showToast(err.message || 'Impossible de mettre à jour les groupes.', 'error');
+    }
+  });
+
+  document.getElementById('btnApplyShareExpiry')?.addEventListener('click', async () => {
     const ev = getEvaluationById(shareEvalId);
     const select = document.getElementById('shareExpirySelect');
     if (!ev || !select) return;
     const preset = select.value;
-    ev.settings.shareExpiresAt = computeExpiryIsoFromPreset(preset);
-    touchEvaluation(ev, true);
-    renderShareLinkUI(ev);
-    if (typeof onMergedCallback === 'function') onMergedCallback();
-    showToast(
-      ev.settings.shareExpiresAt
-        ? `Expiration du lien fixée au ${formatDateFr(ev.settings.shareExpiresAt)}.`
-        : 'Date d’expiration retirée.',
-      'success'
-    );
-  });
-
-  document.getElementById('btnSaveSharePin')?.addEventListener('click', async () => {
-    const ev = getEvaluationById(shareEvalId);
-    const input = document.getElementById('sharePinInput');
-    if (!ev || !input) return;
-    const pin = String(input.value || '').trim();
-    if (pin.length < 4 || pin.length > 32) {
-      showToast('Le code d’accès doit contenir entre 4 et 32 caractères.', 'error');
-      input.focus();
-      return;
+    ev.shareExpiresAt = computeExpiryIsoFromPreset(preset);
+    try {
+      await syncShareSettings(ev);
+      renderShareLinkUI(ev);
+      if (typeof onMergedCallback === 'function') onMergedCallback();
+      showToast(
+        ev.shareExpiresAt
+          ? `Expiration du partage fixée au ${formatDateFr(ev.shareExpiresAt)}.`
+          : 'Date d’expiration retirée.',
+        'success'
+      );
+    } catch (err) {
+      showToast(err.message || "Impossible de mettre à jour l'expiration.", 'error');
     }
-    const salt = generateRandomSalt();
-    const hash = await hashSharePin(pin, salt);
-    ev.settings.sharePinSalt = salt;
-    ev.settings.sharePinHash = hash;
-    input.value = '';
-    touchEvaluation(ev, true);
-    renderShareLinkUI(ev);
-    if (typeof onMergedCallback === 'function') onMergedCallback();
-    showToast('Code d’accès enregistré. Transmettez-le séparément à votre collègue.', 'success');
-  });
-
-  document.getElementById('btnClearSharePin')?.addEventListener('click', () => {
-    const ev = getEvaluationById(shareEvalId);
-    if (!ev) return;
-    ev.settings.sharePinSalt = '';
-    ev.settings.sharePinHash = '';
-    touchEvaluation(ev, true);
-    renderShareLinkUI(ev);
-    if (typeof onMergedCallback === 'function') onMergedCallback();
-    showToast('Code d’accès retiré.', 'info');
   });
 
   document.getElementById('btnCopyShareUrl')?.addEventListener('click', async () => {

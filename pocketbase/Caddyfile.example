@@ -1,0 +1,25 @@
+# Exemple de configuration Caddy (HTTPS automatique + en-têtes de sécurité RGPD)
+# Remplacez evaltp.mon-etablissement.fr par votre nom de domaine réel.
+
+evaltp.mon-etablissement.fr {
+	# En-têtes de sécurité HTTP
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	# Optionnel : restreindre l'interface d'administration PocketBase au réseau interne / VPN
+	# @admin path /_/* /_
+	# handle @admin {
+	# 	@blocked not remote_ip 127.0.0.1 10.0.0.0/8 192.168.0.0/16
+	# 	respond @blocked 403
+	# 	reverse_proxy 127.0.0.1:8090
+	# }
+
+	reverse_proxy 127.0.0.1:8090
+}
